@@ -80,6 +80,7 @@ namespace Topo.Shared
                 new("Personal Progress", "progress/progress", "oi-person"),
                 new("Scouting History", "scoutinghistory/member", "oi-clock", ActivePrefix: "scoutinghistory"),
                 new("Section/Group Report", "sectionreport", "oi-pie-chart"),
+                new("SIA Progress", "siaprogress", "oi-task"),
             }),
             new("Tools", NavAudience.Leader, new NavItem[]
             {
