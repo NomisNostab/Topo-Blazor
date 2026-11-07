@@ -21,7 +21,8 @@
         ProposedActivities,
         ScoutingHistory,
         UnitReport,
-        SectionReport
+        SectionReport,
+        ReadyToSubmit
     }
 
     public enum OutputType
