@@ -130,28 +130,21 @@
         <div class="col-sm-2"></div>
         <div class="col-sm-10">
             <button type="button" class="btn btn-primary" disabled="@Busy" @onclick="GenerateClick">Generate Section/Group Report</button>
-            @if (Busy)
-            {
-                <span class="ms-3">Reading @Progress... this can take a few minutes.</span>
-            }
-            @if (!string.IsNullOrEmpty(model.ErrorMessage))
-            {
-                <span class="ms-3 text-danger">@model.ErrorMessage</span>
-            }
         </div>
     </div>
+
+    <PageStatus Loading="Busy" Progress="@Progress" Error="@model.ErrorMessage" />
 </EditForm>
 
 @if (Result != null)
 {
-    <div class="mb-3">
-        <button type="button" class="btn btn-primary" @onclick="@(() => DownloadClick(OutputType.PDF))">@ReportName (pdf)</button>
-        <button type="button" class="btn btn-success" @onclick="@(() => DownloadClick(OutputType.Excel))">@ReportName (xlsx)</button>
+    <ReportButtons Name="@ReportName" Disabled="@(Busy || Result.Report.Sections.Count == 0)"
+                   OnPdf="@(() => DownloadClick(OutputType.PDF))" OnXlsx="@(() => DownloadClick(OutputType.Excel))">
         @if (!string.IsNullOrEmpty(model.Message))
         {
             <span class="ms-3 text-success">@model.Message</span>
         }
-    </div>
+    </ReportButtons>
 
     <SectionReportView Report="Result.Report" />
 }
