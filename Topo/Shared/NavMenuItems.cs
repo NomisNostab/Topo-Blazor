@@ -67,6 +67,7 @@ namespace Topo.Shared
             {
                 new("OAS", "oas", "oi-compass"),
                 new("SIA", "sia", "oi-clipboard"),
+                new("SIA Progress", "siaprogress", "oi-task"),
                 new("Milestone", "milestone", "oi-flag"),
                 new("Additional Awards", "awards", "oi-shield"),
             }),
@@ -80,7 +81,6 @@ namespace Topo.Shared
                 new("Personal Progress", "progress/progress", "oi-person"),
                 new("Scouting History", "scoutinghistory/member", "oi-clock", ActivePrefix: "scoutinghistory"),
                 new("Section/Group Report", "sectionreport", "oi-pie-chart"),
-                new("SIA Progress", "siaprogress", "oi-task"),
             }),
             new("Tools", NavAudience.Leader, new NavItem[]
             {
