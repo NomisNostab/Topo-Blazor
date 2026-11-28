@@ -1,0 +1,25 @@
+/* The same size and shape as the departure pills: dashed while unknown */
+.pill {
+    cursor: pointer;
+    font-weight: bold;
+    font-size: 0.7rem;
+    height: 1.4rem;
+    min-width: 8rem;
+    text-align: center;
+    padding: 0 0.6rem;
+    border-radius: 999px;
+    border: 1px solid #6366f1;
+    background-color: #6366f1;
+    color: #fff;
+}
+
+.pill.unset {
+    border: 1px dashed #c6c6c6;
+    background-color: #fff;
+    color: #6c757d;
+}
+
+.pill option {
+    background-color: #fff;
+    color: #212529;
+}

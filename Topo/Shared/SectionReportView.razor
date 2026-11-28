@@ -120,6 +120,11 @@
                         {
                             <span class="small text-muted">@departed.Source</span>
                         }
+                        @if (departed.CouldBeLeader)
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0" title="List this person with the leaders instead"
+                                    @onclick="@(() => LeaderStatusChanged.InvokeAsync(new LeaderStatusChoice(unit.UnitId, departed.Key, OutsideLeaderStatus.Unknown)))">Is a leader</button>
+                        }
                         <span class="ms-auto"><DepartureToggle Member="departed" Changed="@(_ => StateHasChanged())" /></span>
                     </div>
                 }
@@ -139,9 +144,25 @@
             {
                 <div>New: @string.Join(", ", unit.NewLeaders)</div>
             }
-            @if (unit.DepartedLeaders.Count > 0)
+            @if (unit.OutsideLeaders.Count > 0)
             {
-                <div>Departed: @string.Join(", ", unit.DepartedLeaders)</div>
+                <div>Other leaders in the period:</div>
+                @foreach (var leader in unit.OutsideLeaders)
+                {
+                    <div class="departed" @key="leader.Key">
+                        <span>@leader.Name</span>
+                        <span class="small text-muted">@leader.Source</span>
+                        @if (leader.Chosen)
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0" title="Go back to what Topo makes of this person"
+                                    @onclick="@(() => LeaderStatusChanged.InvokeAsync(new LeaderStatusChoice(unit.UnitId, leader.Key, null)))">Undo</button>
+                        }
+                        <span class="ms-auto">
+                            <LeaderStatusSelect Status="leader.Status" Name="@leader.Name"
+                                                Changed="@(status => LeaderStatusChanged.InvokeAsync(new LeaderStatusChoice(unit.UnitId, leader.Key, status)))" />
+                        </span>
+                    </div>
+                }
             }
         </div></div>
 
@@ -184,6 +205,7 @@
     <div class="line"><div class="label">Notes</div><div class="detail">
         <div>Youth are the unit's current youth members. A new member is one invested (Introduction to Section) in the period.</div>
         <div>Terrain only lists current members, so people who left are found from the next section's unit, the roster saved by the last report and events they came to in the period.</div>
+        <div>Other leaders are adults who came to an event or were on the saved roster. Terrain only shows your own groups, so someone outside them is Other/Unknown until you choose.</div>
         <div>Badges are those awarded in the period to current youth in this section; a member who jumped several Outdoor Adventure Skill levels at once only needs the highest.</div>
     </div></div>
 </div>
@@ -191,6 +213,9 @@
 @code {
     [Parameter]
     public SectionReportSet Report { get; set; } = new SectionReportSet();
+
+    [Parameter]
+    public EventCallback<LeaderStatusChoice> LeaderStatusChanged { get; set; }
 
     // Terrain lists only current members, so the youth count and ages are as at the day the report was made
     private string AsAt => Report.GeneratedAt.ToString("d MMM yyyy");
