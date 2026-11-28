@@ -215,8 +215,10 @@ namespace TopoReportFunctionTest
             Assert.AreEqual(16.0, report.HikeKmPerPerson);
 
             Assert.AreEqual(8.0, report.HikeKm);
+            Assert.AreEqual("Km hiked", report.HikeKmLabel);
             report.KmPerPerson = true;
             Assert.AreEqual(16.0, report.HikeKm);
+            Assert.AreEqual("Total person km hiked", report.HikeKmLabel);
         }
 
         [TestMethod]
