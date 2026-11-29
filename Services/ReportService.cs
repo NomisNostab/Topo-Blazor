@@ -2403,9 +2403,9 @@ namespace Topo.Services
             Row("Person nights camped", new[] { $"{report.PersonNightsCamped} ({report.YouthPersonNights} youth, {report.LeaderPersonNights} {(report.LeaderPersonNights == 1 ? "leader" : "leaders")})" });
 
             Block("Hiking");
-            Row(report.HikeKmLabel, new[]
+            Row("Km hiked", new[]
             {
-                $"{Number(report.HikeKm)} km, {(report.KmPerPerson ? "once per hike per attendee" : "once per hike")}",
+                $"{Number(report.HikeKm)} km, {(report.KmPerPerson ? "total person km hiked" : "once per hike")}",
                 $"{report.HikeEvents} hike{(report.HikeEvents == 1 ? "" : "s")}, {report.HikeEventsWithDistance} with a distance recorded"
             });
 

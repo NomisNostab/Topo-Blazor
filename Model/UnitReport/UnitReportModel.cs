@@ -30,8 +30,6 @@ namespace Topo.Model.UnitReport
         public double HikeKmPerPerson { get; set; }
         public bool KmPerPerson { get; set; }
         public double HikeKm => KmPerPerson ? HikeKmPerPerson : HikeKmOnce;
-        // Added up over the attendees the figure is not how far the unit went, so it is named differently
-        public string HikeKmLabel => KmPerPerson ? "Total person km hiked" : "Km hiked";
 
         public double LeaderHours { get; set; }
         public double YouthHours { get; set; }
