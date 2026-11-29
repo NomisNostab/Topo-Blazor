@@ -158,7 +158,7 @@
                                     @onclick="@(() => LeaderStatusChanged.InvokeAsync(new LeaderStatusChoice(unit.UnitId, leader.Key, null)))">Undo</button>
                         }
                         <span class="ms-auto">
-                            <LeaderStatusSelect Status="leader.Status" Name="@leader.Name"
+                            <LeaderStatusToggle Status="leader.Status" Name="@leader.Name"
                                                 Changed="@(status => LeaderStatusChanged.InvokeAsync(new LeaderStatusChoice(unit.UnitId, leader.Key, status)))" />
                         </span>
                     </div>
