@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Components;
+using Microsoft.JSInterop;
 using Topo.Model.Approvals;
 using Topo.Services;
 
@@ -14,6 +15,9 @@ namespace Topo.Controller
 
         [Inject]
         public NavigationManager NavigationManager { get; set; } = default!;
+
+        [Inject]
+        public IJSRuntime JS { get; set; } = default!;
 
         public string GroupName = string.Empty;
         public Dictionary<string, string> Units = new();
@@ -39,6 +43,18 @@ namespace Topo.Controller
         public SubmissionDetails? Details;
         public bool DetailsLoading;
         public bool DetailsFailed;
+
+        // Set when the leader moves on, so the page goes back to its top once what comes next is drawn
+        private bool _backToTop;
+
+        protected override async Task OnAfterRenderAsync(bool firstRender)
+        {
+            if (_backToTop)
+            {
+                _backToTop = false;
+                await JS.InvokeVoidAsync("window.scrollTo", 0, 0);
+            }
+        }
 
         protected override async Task OnInitializedAsync()
         {
@@ -154,6 +170,7 @@ namespace Topo.Controller
 
         private async Task AfterMove()
         {
+            _backToTop = true;
             Notice = null;
             ClearChoice();
             await LoadDetails();
@@ -206,6 +223,7 @@ namespace Topo.Controller
                 }
 
                 ClearChoice();
+                _backToTop = true;
                 Notice = $"{action.PastTense}: {item.MemberName}, {item.AchievementName}.";
                 NoticeIsWarning = false;
                 await CheckAgainstTerrain(session, item);
