@@ -89,6 +89,16 @@
                     <input type="checkbox" @bind="model.IncludeSummary" @bind:after="OptionChanged" /> Include a summary of where everyone in the report is up to
                 </label>
             </div>
+            @if (CanOrderSummary)
+            {
+                <div class="d-flex align-items-center gap-2 ms-4 mb-1" id="summary-order">
+                    <span class="small text-muted">Summary in order of</span>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Summary order">
+                        <button type="button" class="btn @(model.SummaryByPatrol ? "btn-outline-secondary" : "btn-secondary")" id="order-name" aria-pressed="@(model.SummaryByPatrol ? "false" : "true")" @onclick="() => SummaryOrderClick(false)">First name</button>
+                        <button type="button" class="btn @(model.SummaryByPatrol ? "btn-secondary" : "btn-outline-secondary")" id="order-patrol" aria-pressed="@(model.SummaryByPatrol ? "true" : "false")" @onclick="() => SummaryOrderClick(true)">Patrol</button>
+                    </div>
+                </div>
+            }
             <div>
                 <label>
                     <input type="checkbox" @bind="model.DoubleSided" @bind:after="OptionChanged" /> Print double-sided: each Scout starts on a new sheet (adds blank pages)
