@@ -202,6 +202,23 @@ namespace TopoReportFunctionTest
         }
 
         [TestMethod]
+        public void TheExportNamesOtherLeadersUnderTheirStatus()
+        {
+            SetEnvironment.SetSyncfusionLicense();
+            var input = Listing(Listed("30"));
+            var report = SetOf(false);
+            report.Sections[0] = SectionReportBuilder.Build(input);
+
+            var sheet = new Topo.Services.ReportService().GenerateSectionReportWorkbook(report, "Sample Group", "cub", "Cub Unit").Worksheets[0];
+            var lines = Enumerable.Range(1, sheet.UsedRange.LastRow).Select(row => sheet.Range[row, 2].Text ?? "").ToList();
+
+            var text = string.Join("\n", lines);
+            StringAssert.Contains(text, "Guest Leader: 1 - Visitor30 X");
+            StringAssert.Contains(text, "Other/Unknown: 2 - Old Leader, Visitor40 X");
+            Assert.IsFalse(text.Contains("Left Scouting: 0 - "));
+        }
+
+        [TestMethod]
         public void RowsWithNothingInThemAreLeftOut()
         {
             var quiet = QuietSet();
@@ -236,6 +253,7 @@ namespace TopoReportFunctionTest
         {
             var json = JsonConvert.SerializeObject(SetOf(true));
             var back = JsonConvert.DeserializeObject<SectionReportSet>(json)!;
+            CollectionAssert.AreEqual(OtherLeaders(SetOf(true).Sections[0]), OtherLeaders(back.Sections[0]));
 
             Assert.AreEqual(2, back.Sections.Count);
             Assert.AreEqual(1, back.Sections[0].MovedGroup);
@@ -258,7 +276,7 @@ namespace TopoReportFunctionTest
             Assert.AreEqual(before.CurrentLeaders - 1, report.CurrentLeaders);
             CollectionAssert.DoesNotContain(report.Leaders.Select(l => l.MemberNumber).ToList(), "10");
             Assert.AreEqual(1, report.PastEvents.First().LeadersAttended); // only the leader who has gone: Lee came too, but is set aside
-            CollectionAssert.AreEqual(new[] { "Leader40 X", "Old Leader" }, report.DepartedLeaders); // Lee does not turn up as a departed leader
+            CollectionAssert.AreEqual(new[] { "Old Leader", "Visitor40 X" }, OtherLeaders(report)); // Lee does not turn up as another leader
             Assert.IsFalse(report.Departed.Any(d => d.Name.StartsWith("Lee")));
             Assert.AreEqual(before.CurrentYouth, report.CurrentYouth);
         }
@@ -411,7 +429,7 @@ namespace TopoReportFunctionTest
             var report = SectionReportBuilder.Build(CubUnit());
 
             CollectionAssert.AreEqual(new[] { "Lou X" }, report.NewLeaders);
-            CollectionAssert.AreEqual(new[] { "Leader40 X", "Old Leader" }, report.DepartedLeaders);
+            CollectionAssert.AreEqual(new[] { "Old Leader", "Visitor40 X" }, OtherLeaders(report));
             Assert.AreEqual(new DateTime(2026, 1, 5), report.SavedRosterDate);
         }
 
@@ -426,7 +444,200 @@ namespace TopoReportFunctionTest
             Assert.AreEqual(0, report.NewLeaders.Count);
             Assert.IsNull(report.SavedRosterDate);
             Assert.IsFalse(report.Departed.Any(d => d.Name == "Gone Youth"));
-            CollectionAssert.AreEqual(new[] { "Leader40 X" }, report.DepartedLeaders); // still seen at the camp
+            CollectionAssert.AreEqual(new[] { "Visitor40 X" }, OtherLeaders(report)); // still seen at the camp
+        }
+
+        private static List<string> OtherLeaders(SectionReportModel report) => report.OutsideLeaders.Select(l => l.Name).ToList();
+
+        private static TerrainListing Listed(string number, string group = "g-1", string unit = "u-scout", bool adult = true, bool active = true) =>
+            new TerrainListing
+            {
+                Id = "id-" + number, MemberNumber = number, GroupId = group, GroupName = group == "g-1" ? "Sample Group" : "Other Group",
+                UnitId = unit, UnitName = unit == "" ? "" : "Unit " + unit, AdultLeader = adult, Active = active
+            };
+
+        // The camp's visitor (30) and the leader recorded on it (40), with what the group lists say about them
+        private static SectionReportInput Listing(params TerrainListing[] listings)
+        {
+            var input = CubUnit();
+            input.GroupId = "g-1";
+            input.Listings = listings.ToList();
+            return input;
+        }
+
+        private static OutsideLeader Other(SectionReportInput input, string number) =>
+            SectionReportBuilder.Build(input).OutsideLeaders.Single(l => l.Key == number);
+
+        [TestMethod]
+        public void AnAdultFromAnotherUnitWhoCameToAnEventIsAGuestLeaderNotAYouthWhoLeft()
+        {
+            var report = SectionReportBuilder.Build(Listing(Listed("30")));
+
+            var guest = report.OutsideLeaders.Single(l => l.Key == "30");
+            Assert.AreEqual(OutsideLeaderStatus.GuestLeader, guest.Status);
+            Assert.AreEqual("In Unit u-scout", guest.Source);
+            Assert.IsFalse(guest.Chosen);
+            Assert.IsFalse(report.Departed.Any(d => d.Key == "30"));
+            // counted with the leaders at the camp: Lee, the visitor and the leader recorded on it
+            Assert.AreEqual(3, report.PastEvents.First().LeadersAttended);
+            Assert.AreEqual(3, report.PastEvents.First().YouthAttended);
+        }
+
+        [TestMethod]
+        public void AnAdultWithNoUnitOrInAnotherOfTheLeadersGroupsIsAGuestLeader()
+        {
+            Assert.AreEqual("In the group", Other(Listing(Listed("30", unit: "")), "30").Source);
+            var visitor = Other(Listing(Listed("30", group: "g-2", unit: "u-far")), "30");
+            Assert.AreEqual(OutsideLeaderStatus.GuestLeader, visitor.Status);
+            Assert.AreEqual("In Other Group", visitor.Source);
+        }
+
+        [TestMethod]
+        public void AFormerLeadersStatusComesFromWhereTerrainListsThemNow()
+        {
+            // 70 is on the saved roster's leaders and is not in the unit
+            Assert.AreEqual(OutsideLeaderStatus.Unknown, Other(Listing(), "70").Status);
+            Assert.AreEqual(OutsideLeaderStatus.LeftScouting, Other(Listing(Listed("70", active: false)), "70").Status);
+            Assert.AreEqual(OutsideLeaderStatus.MovedGroup, Other(Listing(Listed("70", group: "g-2")), "70").Status);
+            Assert.AreEqual(OutsideLeaderStatus.MovedSection, Other(Listing(Listed("70")), "70").Status);
+            Assert.AreEqual(OutsideLeaderStatus.MovedRole, Other(Listing(Listed("70", unit: "")), "70").Status);
+        }
+
+        [TestMethod]
+        public void WhereMoreThanOneStatusAppliesTheFirstInOrderWins()
+        {
+            // gone from every list but another group's, where they are no longer active
+            Assert.AreEqual(OutsideLeaderStatus.LeftScouting, Other(Listing(Listed("70", group: "g-2", active: false)), "70").Status);
+            // in another group and also in this one: they have not left the group
+            Assert.AreEqual(OutsideLeaderStatus.MovedSection, Other(Listing(Listed("70", group: "g-2"), Listed("70")), "70").Status);
+            // moved section while still listed in the group without a unit
+            Assert.AreEqual(OutsideLeaderStatus.MovedSection, Other(Listing(Listed("70", unit: ""), Listed("70")), "70").Status);
+        }
+
+        [TestMethod]
+        public void AFormerLeaderStillInTheUnitHasMovedRole()
+        {
+            var input = Listing();
+            input.CurrentMembers.Add(Member("ol", "70", "Old"));
+
+            Assert.AreEqual(OutsideLeaderStatus.MovedRole, Other(input, "70").Status);
+            input.Listings.Add(Listed("70", unit: input.UnitId));
+            Assert.AreEqual("Still in the unit", Other(input, "70").Source);
+        }
+
+        [TestMethod]
+        public void AYouthFromAnotherUnitIsNeverListedWithTheLeaders()
+        {
+            // recorded as leading the activity, which youth can do
+            var report = SectionReportBuilder.Build(Listing(Listed("40", adult: false)));
+
+            Assert.IsFalse(report.OutsideLeaders.Any(l => l.Key == "40"));
+            var youth = report.Departed.Single(d => d.Key == "40");
+            Assert.IsFalse(youth.CouldBeLeader);
+            Assert.AreEqual(1, report.PastEvents.First().LeadersAttended); // Lee only
+        }
+
+        [TestMethod]
+        public void AYouthWhoMovedUpAndLedAnActivityIsNotListedWithTheLeaders()
+        {
+            var input = CubUnit();
+            input.Events.Add(Event("e6", "unit", "2026-05-09T09:00:00", new string[0], new[] { "20" })); // Sam, now a Scout
+
+            var report = SectionReportBuilder.Build(input);
+
+            Assert.IsFalse(report.OutsideLeaders.Any(l => l.Key == "20"));
+            Assert.AreEqual(DepartureStatus.MovedUp, report.Departed.Single(d => d.Key == "20").Status);
+        }
+
+        [TestMethod]
+        public void OnlySomeoneTerrainSaysNothingAboutCanBeMarkedAsALeader()
+        {
+            var report = SectionReportBuilder.Build(CubUnit());
+
+            Assert.IsTrue(report.Departed.Single(d => d.Name == "Visitor30 X").CouldBeLeader);
+            Assert.IsFalse(report.Departed.Single(d => d.Name == "Gone Youth").CouldBeLeader);
+            Assert.IsFalse(report.Departed.Single(d => d.Name == "Sam Next").CouldBeLeader);
+        }
+
+        [TestMethod]
+        public void TheLeadersChoiceReplacesTerrainsAndCanBeUndone()
+        {
+            var input = Listing(Listed("30"));
+            input.LeaderStatuses["30"] = OutsideLeaderStatus.MovedRole;
+
+            var chosen = Other(input, "30");
+            Assert.AreEqual(OutsideLeaderStatus.MovedRole, chosen.Status);
+            Assert.IsTrue(chosen.Chosen);
+
+            input.LeaderStatuses.Remove("30");
+            Assert.AreEqual(OutsideLeaderStatus.GuestLeader, Other(input, "30").Status);
+        }
+
+        [TestMethod]
+        public void MarkingSomeoneAsALeaderMovesThemAndKeepsWhyTheYouthLeft()
+        {
+            var input = CubUnit();
+            var before = SectionReportBuilder.Build(input);
+            before.Departed.Single(d => d.Name == "Gone Youth").Status = DepartureStatus.LeftScouting;
+            input.LeaderStatuses["30"] = OutsideLeaderStatus.GuestLeader;
+
+            var after = SectionReportBuilder.Rebuild(input, before);
+
+            Assert.IsFalse(after.Departed.Any(d => d.Key == "30"));
+            Assert.AreEqual(OutsideLeaderStatus.GuestLeader, after.OutsideLeaders.Single(l => l.Key == "30").Status);
+            Assert.AreEqual(DepartureStatus.LeftScouting, after.Departed.Single(d => d.Name == "Gone Youth").Status);
+            Assert.AreEqual(before.PastEvents.First().LeadersAttended + 1, after.PastEvents.First().LeadersAttended);
+            Assert.AreEqual(before.PastEvents.First().YouthAttended - 1, after.PastEvents.First().YouthAttended);
+        }
+
+        [TestMethod]
+        public void AnAdultSetAsideIsNotListedEvenWithAChosenStatus()
+        {
+            var input = CubUnit();
+            input.NotLeaders.Add("40");
+            input.LeaderStatuses["40"] = OutsideLeaderStatus.GuestLeader;
+
+            Assert.IsFalse(SectionReportBuilder.Build(input).OutsideLeaders.Any(l => l.Key == "40"));
+        }
+
+        [TestMethod]
+        public void OnlyAdultsWithALeadersRoleAreLeadersInTheGroupsList()
+        {
+            var today = new DateTime(2026, 7, 1);
+            bool Adult(string born, string role, params string[] duties) => SectionReportBuilder.ListingsOf(new GroupMember
+            {
+                id = "m", date_of_birth = born, role = role, status = "active",
+                units = duties.Select((d, i) => new GroupMemberUnit { id = "u" + i, name = "Unit " + i, duty = d }).ToArray()
+            }, "g-1", "Sample Group", today).First().AdultLeader;
+
+            Assert.IsTrue(Adult("1980-01-01", "leader"));
+            Assert.IsTrue(Adult("2008-07-01", "member", "adult_leader"));
+            Assert.IsFalse(Adult("2008-07-02", "leader", "adult_leader")); // 18 tomorrow
+            Assert.IsFalse(Adult("2005-01-01", "member", "member"));
+            Assert.IsFalse(Adult("2012-01-01", "member", "unit_leader")); // a unit leader is a youth
+            Assert.IsFalse(Adult("", "leader"));
+        }
+
+        [TestMethod]
+        public void TheGroupsListGivesAListingForEachUnitOfThatGroup()
+        {
+            var member = new GroupMember
+            {
+                id = "m", member_number = "9", date_of_birth = "1980-01-01", status = "active",
+                units = new[]
+                {
+                    new GroupMemberUnit { id = "u-cub", name = "Cub Unit" },
+                    new GroupMemberUnit { id = "u-far", name = "Far Unit", group = new Topo.Model.Members.Group { id = "g-2" } }
+                }
+            };
+
+            var listings = SectionReportBuilder.ListingsOf(member, "g-1", "Sample Group", DateTime.Today).ToList();
+
+            Assert.AreEqual("u-cub", listings.Single().UnitId);
+
+            // Terrain may leave the units out for someone with none
+            member.units = null!;
+            Assert.AreEqual("", SectionReportBuilder.ListingsOf(member, "g-1", "Sample Group", DateTime.Today).Single().UnitId);
         }
 
         [TestMethod]
