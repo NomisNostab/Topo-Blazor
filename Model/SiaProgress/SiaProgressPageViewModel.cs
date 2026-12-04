@@ -15,6 +15,7 @@ namespace Topo.Model.SiaProgress
         public string ProjectId { get; set; } = string.Empty;
         public bool ExcludeCompleted { get; set; }
         public bool IncludeSummary { get; set; }
+        public bool SummaryByPatrol { get; set; }
         public bool DoubleSided { get; set; } = true;
         public string ErrorMessage { get; set; } = string.Empty;
     }

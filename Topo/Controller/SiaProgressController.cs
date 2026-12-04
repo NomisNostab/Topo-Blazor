@@ -149,6 +149,15 @@ namespace Topo.Controller
         // The preview follows the options as they are changed, without reading Terrain again
         internal void OptionChanged() => Recalculate();
 
+        // The summary's order is only a choice when there is more than one Scout to put in order
+        public bool CanOrderSummary => model.IncludeSummary && model.Scope == SiaScope.WholeUnit;
+
+        internal void SummaryOrderClick(bool byPatrol)
+        {
+            model.SummaryByPatrol = byPatrol;
+            Recalculate();
+        }
+
         private void Recalculate()
         {
             Report = null;
@@ -161,6 +170,7 @@ namespace Topo.Controller
             _data.ProjectId = NeedsProject ? model.ProjectId : "";
             _data.ExcludeCompleted = model.ExcludeCompleted;
             _data.IncludeSummary = model.IncludeSummary;
+            _data.SummaryByPatrol = model.SummaryByPatrol;
             _data.DoubleSided = model.DoubleSided;
             Report = SiaProgressBuilder.Build(_data);
         }
