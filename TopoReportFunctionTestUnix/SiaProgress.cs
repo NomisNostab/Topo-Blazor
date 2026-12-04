@@ -112,7 +112,21 @@ namespace TopoReportFunctionTest
             Assert.AreEqual(1, alex.InProgress);
             var pat = report.Summary.Single(s => s.MemberName == "Pat Nothing");
             Assert.AreEqual(0, pat.Completed + pat.InProgress + pat.AreasCompleted);
+            CollectionAssert.AreEqual(new[] { "Alex Another", "Pat Nothing", "Sam Sample" }, report.Summary.Select(s => s.MemberName).ToList()); // by first name, not as given
+        }
+
+        [TestMethod]
+        public void TheSummaryIsInPatrolOrderWhenAskedForAndThePagesAreInThatOrderEitherWay()
+        {
+            var input = Input();
+            input.IncludeSummary = true;
+            input.SummaryByPatrol = true;
+
+            var report = SiaProgressBuilder.Build(input);
+
             CollectionAssert.AreEqual(new[] { "Sam Sample", "Alex Another", "Pat Nothing" }, report.Summary.Select(s => s.MemberName).ToList()); // as given
+            input.SummaryByPatrol = false;
+            Assert.AreEqual(report.Projects.Select(p => p.MemberName).ToList().First(), SiaProgressBuilder.Build(input).Projects.First().MemberName);
         }
 
         [TestMethod]

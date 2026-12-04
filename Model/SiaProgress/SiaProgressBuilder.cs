@@ -21,6 +21,8 @@ namespace Topo.Model.SiaProgress
         public string ProjectId { get; set; } = string.Empty;
         public bool ExcludeCompleted { get; set; }
         public bool IncludeSummary { get; set; }
+        // The summary in patrol order, as the members are given, instead of by first name
+        public bool SummaryByPatrol { get; set; }
         public bool DoubleSided { get; set; }
         public int SiaRequired { get; set; }
         public int AreasRequired { get; set; }
@@ -72,6 +74,12 @@ namespace Topo.Model.SiaProgress
                     .OrderBy(r => r.status_updated);
                 foreach (var project in shown)
                     report.Projects.Add(ToProject(project, member, input.Templates));
+            }
+            // The summary is in first name order, as the Scout list on the page is, unless patrol order is asked for (the pages
+            // always follow the order the members are given)
+            if (!input.SummaryByPatrol)
+            {
+                report.Summary = report.Summary.OrderBy(s => s.MemberName, StringComparer.OrdinalIgnoreCase).ToList();
             }
             return report;
         }
