@@ -2708,7 +2708,7 @@ namespace Topo.Services
             Block("Hiking");
             Row("Km hiked", new[]
             {
-                $"{Number(report.HikeKm)} km, {(report.KmPerPerson ? "once per hike per attendee" : "once per hike")}",
+                $"{Number(report.HikeKm)} km, {(report.KmPerPerson ? "total person km hiked" : "once per hike")}",
                 $"{report.HikeEvents} hike{(report.HikeEvents == 1 ? "" : "s")}, {report.HikeEventsWithDistance} with a distance recorded"
             });
 

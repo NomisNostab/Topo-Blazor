@@ -93,5 +93,5 @@
         <button type="button" class="btn btn-success" @onclick="@(() => DownloadClick(OutputType.Excel))">Unit History (xlsx)</button>
     </div>
 
-    <UnitReportView Report="report" />
+    <UnitReportView Report="report" KmPerPersonChanged="SaveKmPerPerson" />
 }
