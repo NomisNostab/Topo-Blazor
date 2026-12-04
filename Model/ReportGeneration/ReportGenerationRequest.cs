@@ -22,6 +22,7 @@
         ScoutingHistory,
         UnitReport,
         SectionReport,
+        SiaProgress,
         ReadyToSubmit
     }
 
