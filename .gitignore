@@ -453,3 +453,4 @@ $RECYCLE.BIN/
 !.vscode/launch.json
 !.vscode/extensions.json
 /TopoReportFunction/aws-lambda-tools-defaults.json
+Topo/.secrets.txt
