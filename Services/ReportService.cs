@@ -8,7 +8,10 @@ using Topo.Model.Logbook;
 using Topo.Model.Members;
 using Topo.Model.Milestone;
 using Topo.Model.OAS;
+using System.Globalization;
+using Topo.Model.ReadyToSubmit;
 using Topo.Model.SIA;
+using Topo.Model.SiaProgress;
 using Topo.Model.Wallchart;
 using Topo.Model.Progress;
 using Topo.Model.History;
@@ -43,6 +46,8 @@ namespace Topo.Services
         public IWorkbook GenerateTermProgramWorkbook(List<EventListModel> wallchartEntries, string groupName, string section, string unitName, bool forPdfOutput);
         public IWorkbook GenerateProgramIdeasWorkbook(List<ProgramIdeaItemModel> programIdeas, string groupName, string section, string unitName, bool forPdfOutput);
         public IWorkbook GenerateProposedActivitiesWorkbook(ProposedActivitiesReportData reportData, string groupName, string section, string unitName);
+        public IWorkbook GenerateSiaProgressWorkbook(SiaProgressReport report, string groupName, string section);
+        public IWorkbook GenerateReadyToSubmitWorkbook(ReadyToSubmitReport report, string groupName, string section);
         public IWorkbook CreateWorkbookWithSheets(int sheetsToCreate);
     }
     public class ReportService : IReportService
@@ -80,6 +85,552 @@ namespace Topo.Services
         public ReportService()
         {
             RunningInUtc = TimeZoneInfo.Local.GetUtcOffset(DateTime.Now) == TimeSpan.Zero;
+        }
+
+        // A summary of where the Scouts are up to (when asked for), then one sheet for each Special Interest Area project: where
+        // it is up to, the plan and the review as question and answer, the files attached, and room for the leader's notes.
+        // A project that is too long for a page runs onto a second. For double-sided printing each Scout (and the summary)
+        // takes whole sheets of paper, with a blank page added wherever the next one would start on the back of a sheet.
+        public IWorkbook GenerateSiaProgressWorkbook(SiaProgressReport report, string groupName, string section)
+        {
+            const string dateFormat = "d MMM yyyy";
+            // what an A4 page holds with the margins used, in points
+            const double printWidth = 559;
+            const double printHeight = 806;
+            // a page may be shrunk this far to keep a project on one page before it is given a second
+            const double smallestScale = 0.75;
+            var culture = CultureInfo.InvariantCulture;
+            var workbook = CreateWorkbookWithSheets(Math.Max(1, (report.IncludeSummary ? 1 : 0) + report.Projects.Count));
+            var sheetNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            // each sheet in order, whose it is and how many pages it prints on
+            var printed = new List<(string owner, IWorksheet sheet, int pages)>();
+
+            // the logo hangs down from the top left corner, so leave room for it before the lines beside it begin
+            int RoomForLogo(IWorksheet sheet, int rowNumber, double usedPoints)
+            {
+                var logoPoints = sheet.Pictures.Count > 0 ? sheet.Pictures[0].Height * 0.75 : 0.0;
+                if (logoPoints + 6 <= usedPoints)
+                {
+                    return rowNumber;
+                }
+                rowNumber++;
+                sheet.SetRowHeight(rowNumber, logoPoints + 6 - usedPoints);
+                return rowNumber;
+            }
+
+            // Rows have the heights set for them, so how many pages a sheet needs is known: one if it fits when shrunk a
+            // little, otherwise as many as its length at full size needs.
+            int SetUpPage(IWorksheet sheet, int lastRow, int lastColumn)
+            {
+                double height = 0, width = 0;
+                for (var row = 1; row <= lastRow; row++)
+                    height += sheet.GetRowHeight(row);
+                for (var column = 1; column <= lastColumn; column++)
+                    width += sheet.GetColumnWidthInPixels(column) * 0.75;
+                var pagesLong = height * Math.Min(1.0, printWidth / width) / printHeight;
+                var pages = pagesLong <= 1 / smallestScale ? 1 : (int)Math.Ceiling(pagesLong);
+
+                sheet.PageSetup.PaperSize = ExcelPaperSize.PaperA4;
+                sheet.PageSetup.Orientation = ExcelPageOrientation.Portrait;
+                sheet.PageSetup.BottomMargin = 0.25;
+                sheet.PageSetup.TopMargin = 0.25;
+                sheet.PageSetup.LeftMargin = 0.25;
+                sheet.PageSetup.RightMargin = 0.25;
+                sheet.PageSetup.HeaderMargin = 0;
+                sheet.PageSetup.FooterMargin = 0;
+                sheet.PageSetup.FitToPagesWide = 1;
+                sheet.PageSetup.FitToPagesTall = pages;
+                return pages;
+            }
+
+            // Excel sheet names are at most 31 characters, without some symbols, and unique
+            string SheetName(string wanted)
+            {
+                var clean = new string(wanted.Where(c => !"[]:*?/\\".Contains(c)).ToArray()).Trim();
+                clean = clean.Length == 0 ? "Project" : clean.Length > 31 ? clean.Substring(0, 31) : clean;
+                var name = clean;
+                for (var n = 2; !sheetNames.Add(name); n++)
+                {
+                    var suffix = $" ({n})";
+                    name = clean.Substring(0, Math.Min(clean.Length, 31 - suffix.Length)) + suffix;
+                }
+                return name;
+            }
+
+            var sheetIndex = 0;
+            if (report.IncludeSummary)
+            {
+                var sheet = AddLogoToSheet(workbook, sheetIndex++, groupName, section, 4);
+                sheet.Name = SheetName("Summary");
+                IStyle headingStyle = workbook.Styles["headingStyle"];
+                int rowNumber = 1;
+
+                rowNumber++;
+                sheet.Range[rowNumber, 2].Text = "Special Interest Area Progress";
+                sheet.Range[rowNumber, 2, rowNumber, 4].Merge();
+                sheet.Range[rowNumber, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(rowNumber, 40);
+
+                rowNumber++;
+                sheet.Range[rowNumber, 2].Text = report.UnitName;
+                sheet.Range[rowNumber, 2, rowNumber, 4].Merge();
+                sheet.Range[rowNumber, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(rowNumber, 30);
+
+                rowNumber = RoomForLogo(sheet, rowNumber, 100);
+
+                rowNumber += 2;
+                var headings = new[] { "Name", "Completed", "In progress", "Areas completed" };
+                for (var c = 0; c < headings.Length; c++)
+                {
+                    var cell = sheet.Range[rowNumber, c + 1];
+                    cell.Text = headings[c];
+                    cell.CellStyle.Font.Bold = true;
+                    cell.CellStyle.ColorIndex = ExcelKnownColors.Grey_25_percent;
+                    cell.CellStyle.HorizontalAlignment = c == 0 ? ExcelHAlign.HAlignLeft : ExcelHAlign.HAlignCenter;
+                }
+                sheet.SetRowHeight(rowNumber, 20);
+                var headingRow = rowNumber;
+
+                foreach (var row in report.Summary)
+                {
+                    rowNumber++;
+                    sheet.Range[rowNumber, 1].Text = row.MemberName;
+                    sheet.Range[rowNumber, 2].Text = report.CompletedText(row);
+                    sheet.Range[rowNumber, 3].Text = row.InProgress.ToString();
+                    sheet.Range[rowNumber, 4].Text = report.AreasText(row);
+                    sheet.Range[rowNumber, 2, rowNumber, 4].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignCenter;
+                }
+                if (report.Summary.Count == 0)
+                {
+                    rowNumber++;
+                    sheet.Range[rowNumber, 1].Text = "No members to show";
+                }
+
+                rowNumber += 2;
+                sheet.Range[rowNumber, 1, rowNumber, 4].Merge();
+                sheet.Range[rowNumber, 1].Text = report.SummaryNote();
+                sheet.Range[rowNumber, 1].CellStyle.WrapText = true;
+                sheet.Range[rowNumber, 1].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                sheet.SetRowHeight(rowNumber, 45);
+
+                sheet.SetColumnWidth(1, 36);
+                sheet.SetColumnWidth(2, 16);
+                sheet.SetColumnWidth(3, 16);
+                sheet.SetColumnWidth(4, 20);
+                var pages = SetUpPage(sheet, rowNumber, 4);
+                // a second page starts with the headings again
+                if (pages > 1)
+                {
+                    sheet.PageSetup.PrintTitleRows = $"${headingRow}:${headingRow}";
+                }
+                printed.Add(("summary", sheet, pages));
+            }
+
+            foreach (var project in report.Projects)
+            {
+                const int questionWidth = 44;
+                const int answerWidth = 62;
+                var sheet = AddLogoToSheet(workbook, sheetIndex++, groupName, section, 2);
+                sheet.Name = SheetName($"{project.MemberName} - {project.ProjectName}");
+                IStyle headingStyle = workbook.Styles["headingStyle"];
+                int rowNumber = 1;
+
+                rowNumber++;
+                sheet.Range[rowNumber, 2].Text = "Special Interest Area Project";
+                sheet.Range[rowNumber, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(rowNumber, 40);
+
+                rowNumber++;
+                sheet.Range[rowNumber, 2].Text = project.MemberName;
+                sheet.Range[rowNumber, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(rowNumber, 30);
+
+                // rows 1 to 3 are 100 points tall
+                rowNumber = RoomForLogo(sheet, rowNumber, 100);
+                var headerRows = rowNumber;
+
+                void Block(string heading)
+                {
+                    rowNumber += 2;
+                    sheet.Range[rowNumber, 1, rowNumber, 2].Merge();
+                    sheet.Range[rowNumber, 1].Text = heading;
+                    sheet.Range[rowNumber, 1, rowNumber, 2].CellStyle.Font.Bold = true;
+                    sheet.Range[rowNumber, 1, rowNumber, 2].CellStyle.Font.Size = 12;
+                    sheet.Range[rowNumber, 1, rowNumber, 2].CellStyle.ColorIndex = ExcelKnownColors.Grey_25_percent;
+                    sheet.SetRowHeight(rowNumber, 20);
+                }
+
+                // A row can't be taller than Excel allows (409 points), so a very long answer carries on in the rows below it
+                void Row(string label, string text, bool bold = true, double minHeight = 15)
+                {
+                    const int charsPerLine = answerWidth - 2;
+                    const int linesPerRow = 25;
+                    var chunks = new List<string>();
+                    var current = new List<string>();
+                    var currentLines = 0;
+                    foreach (var paragraph in text.Split('\n'))
+                    {
+                        // a paragraph is cut at a space when it is longer than a row holds
+                        var rest = paragraph;
+                        do
+                        {
+                            var room = (linesPerRow - currentLines) * charsPerLine;
+                            var piece = rest;
+                            if (rest.Length > room && currentLines < linesPerRow)
+                            {
+                                var cut = rest.LastIndexOf(' ', Math.Min(room, rest.Length - 1));
+                                piece = rest.Substring(0, cut > 0 ? cut : room);
+                            }
+                            var lines = Math.Max(1, (int)Math.Ceiling(piece.Length / (double)charsPerLine));
+                            if (currentLines + lines > linesPerRow && current.Count > 0)
+                            {
+                                chunks.Add(string.Join("\n", current));
+                                current = new List<string>();
+                                currentLines = 0;
+                                continue;
+                            }
+                            current.Add(piece);
+                            currentLines += lines;
+                            rest = rest.Substring(piece.Length).TrimStart();
+                        } while (rest.Length > 0);
+                    }
+                    chunks.Add(string.Join("\n", current));
+
+                    for (var i = 0; i < chunks.Count; i++)
+                    {
+                        var chunk = chunks[i];
+                        var rowLabel = i == 0 ? label : "";
+                        rowNumber++;
+                        sheet.Range[rowNumber, 1].Text = rowLabel;
+                        sheet.Range[rowNumber, 1].CellStyle.Font.Bold = bold;
+                        sheet.Range[rowNumber, 1].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                        sheet.Range[rowNumber, 1].CellStyle.WrapText = true;
+                        sheet.Range[rowNumber, 2].Text = chunk;
+                        sheet.Range[rowNumber, 2].CellStyle.WrapText = true;
+                        sheet.Range[rowNumber, 2].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                        var lines = Math.Max(
+                            (int)Math.Ceiling(rowLabel.Length / (double)(questionWidth - 12)),
+                            chunk.Split('\n').Sum(l => Math.Max(1, (int)Math.Ceiling(l.Length / (double)charsPerLine))));
+                        sheet.SetRowHeight(rowNumber, Math.Min(400, Math.Max(minHeight, lines * 15)));
+                    }
+                }
+
+                void Questions(List<SiaAnswer> answers)
+                {
+                    // an unanswered question is left as room to write the answer in by hand
+                    foreach (var item in answers)
+                        Row(item.Question, item.Answer?.Trim() ?? "", bold: false, minHeight: string.IsNullOrWhiteSpace(item.Answer) ? 30 : 15);
+                }
+
+                Block("Project");
+                Row("Name", project.ProjectName);
+                Row("Special Interest Area", project.Area);
+                Row("Where it is up to", project.Status);
+                Row("Last updated", project.StatusUpdated.ToString(dateFormat, culture));
+                if (project.DateAwarded.HasValue)
+                {
+                    Row("Awarded", project.DateAwarded.Value.ToString(dateFormat, culture));
+                }
+
+                Block("Plan");
+                Questions(project.Plan);
+
+                Block("Review");
+                Questions(project.Review);
+
+                Block("Files attached");
+                Row("Files", project.Files.Count == 0 ? "None" : string.Join("\n", project.Files));
+
+                Block("Notes to talk through");
+                Row("Next steps", "", minHeight: 60);
+                Row("Leader comments", "", minHeight: 60);
+
+                sheet.SetColumnWidth(1, questionWidth);
+                sheet.SetColumnWidth(2, answerWidth);
+                var pages = SetUpPage(sheet, rowNumber, 2);
+                // a second page says whose it is; the rows include the one the logo sits in, or its top is cut off
+                if (pages > 1)
+                {
+                    sheet.PageSetup.PrintTitleRows = $"$1:${headerRows}";
+                }
+                printed.Add((project.MemberId, sheet, pages));
+            }
+
+            if (report.DoubleSided)
+            {
+                // a blank page goes before whoever would start on the back of a sheet
+                var pagesSoFar = 0;
+                var previousOwner = "";
+                foreach (var (owner, sheet, pages) in printed)
+                {
+                    if (owner != previousOwner && pagesSoFar % 2 == 1)
+                    {
+                        var blank = workbook.Worksheets.Create(SheetName("Blank"));
+                        // a space is enough for the page to be printed
+                        blank.Range[1, 1].Text = " ";
+                        blank.PageSetup.PaperSize = ExcelPaperSize.PaperA4;
+                        blank.Move(sheet.Index);
+                        pagesSoFar++;
+                    }
+                    pagesSoFar += pages;
+                    previousOwner = owner;
+                }
+            }
+
+            if (printed.Count == 0)
+            {
+                var sheet = AddLogoToSheet(workbook, 0, groupName, section, 2);
+                sheet.Range[3, 2].Text = "No Special Interest Area projects to show";
+            }
+
+            return workbook;
+        }
+
+        // The badges that have everything done but have not been sent in, listed Scout by Scout. The stages waiting only on the
+        // Scout's logbook tick, and those a few ticks short, are each on a page of their own.
+        public IWorkbook GenerateReadyToSubmitWorkbook(ReadyToSubmitReport report, string groupName, string section)
+        {
+            const string dateFormat = "d MMM yyyy";
+            var culture = CultureInfo.InvariantCulture;
+            var logbookOnly = report.LogbookOnly;
+            var nearlyThere = report.NearlyThere;
+            var pages = 1 + (logbookOnly.Count > 0 ? 1 : 0) + (nearlyThere.Count > 0 ? 1 : 0);
+            var workbook = CreateWorkbookWithSheets(pages);
+            IStyle headingStyle = workbook.Styles["headingStyle"];
+            var nextSheet = 0;
+
+            string Kind(ReadyCategory category) => category switch
+            {
+                ReadyCategory.Milestone => "Milestones",
+                ReadyCategory.OutdoorAdventureSkill => "Outdoor Adventure Skills",
+                ReadyCategory.SpecialInterestArea => "Special Interest Areas",
+                _ => "Peak Award parts"
+            };
+
+            // A sheet with the logo, the title and unit, and the lines under them; returns the row to carry on from
+            (IWorksheet sheet, int row) StartSheet(string name, string title, int lastColumn, params (string text, bool bold)[] lines)
+            {
+                var sheet = AddLogoToSheet(workbook, nextSheet++, groupName, section, lastColumn);
+                sheet.Name = name;
+                var row = 1;
+                row++;
+                sheet.Range[row, 2].Text = title;
+                sheet.Range[row, 2, row, lastColumn].Merge();
+                sheet.Range[row, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(row, 40);
+                row++;
+                sheet.Range[row, 2].Text = report.UnitName;
+                sheet.Range[row, 2, row, lastColumn].Merge();
+                sheet.Range[row, 2].CellStyle = headingStyle;
+                sheet.SetRowHeight(row, 30);
+
+                // the logo hangs down from the top left corner, so leave room for it before the lines beside it begin
+                var logoPoints = sheet.Pictures.Count > 0 ? sheet.Pictures[0].Height * 0.75 : 0.0;
+                if (logoPoints + 6 > 100)
+                {
+                    row++;
+                    sheet.SetRowHeight(row, logoPoints + 6 - 100);
+                }
+
+                foreach (var (text, bold) in lines)
+                {
+                    row++;
+                    sheet.Range[row, 1, row, lastColumn].Merge();
+                    sheet.Range[row, 1].Text = text;
+                    sheet.Range[row, 1].CellStyle.WrapText = true;
+                    sheet.Range[row, 1].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                    sheet.Range[row, 1].CellStyle.Font.Bold = bold;
+                    sheet.SetRowHeight(row, Math.Max(18, Math.Ceiling(text.Length / 105.0) * 15));
+                }
+                return (sheet, row);
+            }
+
+            // The table's heading row; returns its row number
+            int Headings(IWorksheet sheet, int row, params string[] headings)
+            {
+                row += 2;
+                for (var c = 0; c < headings.Length; c++)
+                {
+                    var cell = sheet.Range[row, c + 1];
+                    cell.Text = headings[c];
+                    cell.CellStyle.Font.Bold = true;
+                    cell.CellStyle.ColorIndex = ExcelKnownColors.Grey_25_percent;
+                }
+                sheet.SetRowHeight(row, 20);
+                return row;
+            }
+
+            void Finish(IWorksheet sheet, int headingRow, bool landscape, params double[] widths)
+            {
+                for (var c = 0; c < widths.Length; c++)
+                    sheet.SetColumnWidth(c + 1, widths[c]);
+                sheet.PageSetup.PaperSize = ExcelPaperSize.PaperA4;
+                sheet.PageSetup.Orientation = landscape ? ExcelPageOrientation.Landscape : ExcelPageOrientation.Portrait;
+                sheet.PageSetup.BottomMargin = 0.25;
+                sheet.PageSetup.TopMargin = 0.25;
+                sheet.PageSetup.LeftMargin = 0.25;
+                sheet.PageSetup.RightMargin = 0.25;
+                sheet.PageSetup.HeaderMargin = 0;
+                sheet.PageSetup.FooterMargin = 0;
+                sheet.PageSetup.FitToPagesWide = 1;
+                sheet.PageSetup.FitToPagesTall = 0;
+                // a second page starts with the headings again
+                if (headingRow > 0)
+                {
+                    sheet.PageSetup.PrintTitleRows = $"${headingRow}:${headingRow}";
+                }
+            }
+
+            // 1. Everything done
+            {
+                var ready = report.Ready;
+                var scouts = ready.Select(i => i.MemberId).Distinct().Count();
+                var summary = ready.Count == 0
+                    ? $"Nothing is ready to be sent, from the {report.MembersChecked} Scouts checked."
+                    : $"{ready.Count} {(ready.Count == 1 ? "badge" : "badges")} ready, for {scouts} of {report.MembersChecked} Scouts.";
+                var (sheet, row) = StartSheet("Ready", "Ready to Submit", 4,
+                    ($"Generated {report.GeneratedAt.ToString(dateFormat, culture)}. Looking at: {string.Join(", ", report.Categories.Select(Kind))}", false),
+                    (summary, true));
+                var headingRow = Headings(sheet, row, "Scout", "Badge", "Waiting", "Last updated");
+                row = headingRow;
+                foreach (var scout in ready.GroupBy(i => i.MemberId))
+                {
+                    var first = true;
+                    foreach (var item in scout)
+                    {
+                        row++;
+                        sheet.Range[row, 1].Text = first ? item.MemberName : "";
+                        sheet.Range[row, 1].CellStyle.Font.Bold = true;
+                        sheet.Range[row, 2].Text = item.Badge;
+                        sheet.Range[row, 3].Text = item.Waiting;
+                        sheet.Range[row, 4].Text = item.LastUpdated.ToString(dateFormat, culture);
+                        sheet.Range[row, 2, row, 4].CellStyle.WrapText = true;
+                        sheet.Range[row, 1, row, 4].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                        // a line between one Scout and the next
+                        if (first && row > headingRow + 1)
+                        {
+                            sheet.Range[row, 1, row, 4].CellStyle.Borders[ExcelBordersIndex.EdgeTop].LineStyle = ExcelLineStyle.Thin;
+                        }
+                        sheet.SetRowHeight(row, Math.Max(16, Math.Ceiling(item.Badge.Length / 34.0) * 15));
+                        first = false;
+                    }
+                }
+                row += 2;
+                sheet.Range[row, 1, row, 4].Merge();
+                sheet.Range[row, 1].Text = "A badge is listed when everything it asks for is done but it has not been sent: a Milestone when Terrain shows its requirements complete, an Outdoor Adventure Skill stage when every requirement is ticked off, and a Special Interest Area, Adventurous Journey, Personal Development Course or Personal Reflection when every question that has to be answered is.";
+                sheet.Range[row, 1].CellStyle.WrapText = true;
+                sheet.Range[row, 1].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                sheet.SetRowHeight(row, 62);
+                Finish(sheet, headingRow, false, 26, 34, 40, 14);
+            }
+
+            // 2. Only the Scout's logbook tick left
+            if (logbookOnly.Count > 0)
+            {
+                var (sheet, row) = StartSheet("Logbook tick only", "Only the Logbook Tick Left", 4,
+                    ($"{logbookOnly.Count} Outdoor Adventure Skill {(logbookOnly.Count == 1 ? "stage has" : "stages have")} everything ticked off except \"My logbook is up to date at the end of this stage\", which only the Scout can tick.", false));
+                var headingRow = Headings(sheet, row, "Scout", "Badge", "", "Last updated");
+                row = headingRow;
+                foreach (var item in logbookOnly)
+                {
+                    row++;
+                    sheet.Range[row, 1].Text = item.MemberName;
+                    sheet.Range[row, 1].CellStyle.Font.Bold = true;
+                    sheet.Range[row, 2].Text = item.Badge;
+                    sheet.Range[row, 4].Text = item.LastUpdated.ToString(dateFormat, culture);
+                    sheet.SetRowHeight(row, 16);
+                }
+                Finish(sheet, headingRow, false, 26, 34, 40, 14);
+            }
+
+            // 3. A few ticks short: a grid for each badge, a Scout's open boxes being what is still to tick off and the rest blocked out
+            if (nearlyThere.Count > 0)
+            {
+                var badges = report.NearlyThereByBadge();
+                var widest = badges.Max(b => b.Scouts.Count);
+                // wide enough across for the group's name above the grids, whoever few Scouts there are
+                var lastColumn = Math.Max(10, 2 + widest);
+                var (sheet, row) = StartSheet("Nearly there", "Nearly There", lastColumn,
+                    ($"{nearlyThere.Count} Outdoor Adventure Skill {(nearlyThere.Count == 1 ? "stage is" : "stages are")} up to {report.MaxTicksShort} {(report.MaxTicksShort == 1 ? "tick" : "ticks")} short, a grid for each badge in the wall chart's order, lowest level first. Each Scout's open boxes are what is still to tick off; the grey ones are done.", false));
+                var grey = Color.FromArgb(208, 208, 208);
+
+                // keep each badge's grid on one page: when it wouldn't fit under the last, it starts a new page
+                const double pageHeight = 520;
+                double Requirement(MissingRequirement requirement) => Math.Max(18, Math.Ceiling(requirement.Label.Length / 62.0) * 15);
+                double used = 0;
+                for (var r = 1; r <= row; r++)
+                    used += sheet.GetRowHeight(r);
+
+                // tall enough for the longest of the Scouts' names written up the page
+                double NameHeight(NearBadge badge) => Math.Clamp(badge.Scouts.Max(s => s.MemberName.Length) * 6 + 14, 45, 95);
+
+                foreach (var badge in badges)
+                {
+                    var needed = 15 + 20 + NameHeight(badge) + badge.Requirements.Sum(Requirement);
+                    var newPage = used > 0 && used + needed > pageHeight;
+                    row += 2;
+                    if (newPage)
+                    {
+                        sheet.HPageBreaks.Add(sheet.Range[row, 1]);
+                        used = needed - 15;
+                    }
+                    else
+                    {
+                        used += needed;
+                    }
+                    sheet.Range[row, 1, row, lastColumn].Merge();
+                    sheet.Range[row, 1].Text = $"{badge.Badge} - {badge.Scouts.Count} {(badge.Scouts.Count == 1 ? "Scout" : "Scouts")}";
+                    sheet.Range[row, 1, row, lastColumn].CellStyle.Font.Bold = true;
+                    sheet.Range[row, 1, row, lastColumn].CellStyle.Font.Size = 12;
+                    sheet.Range[row, 1, row, lastColumn].CellStyle.ColorIndex = ExcelKnownColors.Grey_25_percent;
+                    sheet.SetRowHeight(row, 20);
+
+                    // the Scouts' names run up the page above their boxes
+                    row++;
+                    sheet.Range[row, 1].Text = "Still to tick off";
+                    sheet.Range[row, 2].Text = "Scouts";
+                    for (var s = 0; s < badge.Scouts.Count; s++)
+                    {
+                        var name = sheet.Range[row, 3 + s];
+                        name.Text = badge.Scouts[s].MemberName;
+                        name.CellStyle.Rotation = 90;
+                    }
+                    var headerCells = sheet.Range[row, 1, row, 2 + badge.Scouts.Count];
+                    headerCells.CellStyle.Font.Bold = true;
+                    headerCells.CellStyle.VerticalAlignment = ExcelVAlign.VAlignBottom;
+                    foreach (var cell in headerCells.Cells)
+                        cell.BorderAround();
+                    sheet.Range[row, 2].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignCenter;
+                    sheet.SetRowHeight(row, NameHeight(badge));
+                    var nameRow = row;
+
+                    foreach (var requirement in badge.Requirements)
+                    {
+                        row++;
+                        sheet.Range[row, 1].Text = requirement.Label;
+                        sheet.Range[row, 1].CellStyle.WrapText = true;
+                        sheet.Range[row, 2].Text = requirement.Scouts.ToString();
+                        sheet.Range[row, 2].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignCenter;
+                        for (var s = 0; s < badge.Scouts.Count; s++)
+                        {
+                            var cell = sheet.Range[row, 3 + s];
+                            if (!badge.IsMissing(badge.Scouts[s], requirement))
+                            {
+                                cell.CellStyle.Color = grey;
+                            }
+                        }
+                        sheet.Range[row, 1, row, 2 + badge.Scouts.Count].CellStyle.VerticalAlignment = ExcelVAlign.VAlignTop;
+                        foreach (var cell in sheet.Range[row, 1, row, 2 + badge.Scouts.Count].Cells)
+                            cell.BorderAround();
+                        sheet.SetRowHeight(row, Requirement(requirement));
+                    }
+                }
+
+                Finish(sheet, 0, true, Enumerable.Repeat(6.0, lastColumn).Select((w, i) => i == 0 ? 62.0 : i == 1 ? 8.0 : w).ToArray());
+            }
+
+            return workbook;
         }
 
         public IWorkbook CreateWorkbookWithSheets(int sheetsToCreate)

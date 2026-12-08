@@ -36,6 +36,7 @@ namespace Topo.Services
         public Task<T> GetUnitAchievementsOfType<T>(string unitId, string type) where T : class, new();
         public Task<GetSIAResultsModel> GetSIAResultsForMember(string memberId);
         public Task<GetSIAResultModel> GetSIAResultForMember(string memberId, string achievementId);
+        public Task<string> GetSIATemplateJsonAsync(string section, string part);
         public Task<GetGroupLifeResultModel> GetGroupLifeForUnit(string unitId);
         public Task<List<UnitMemberMetricsModel>> GetUnitMetrics(string unitId);
         public Task RevokeAssumedProfiles();
@@ -59,6 +60,8 @@ namespace Topo.Services
         public Task<GetMemberAchievementsResultModel> GetAllAchievementsForMember(string memberId);
         public Task<List<GroupUnit>> GetGroupUnitsAsync(string groupId);
         public Task<List<GroupMember>> GetGroupMembersAsync(string groupId);
+        public Task<string> GetUnitAchievementsJsonAsync(string unitId, string type);
+        public Task<string> GetTemplateJsonAsync(string templatePath);
     }
 
     public class TerrainAPIService : ITerrainAPIService
@@ -314,6 +317,15 @@ namespace Topo.Services
             var getSIAResultsModel = DeserializeObject<GetSIAResultsModel>(result);
 
             return getSIAResultsModel ?? new GetSIAResultsModel();
+        }
+
+        // The questions of a section's SIA plan or review ("plan" or "review") as Terrain words them
+        public async Task<string> GetSIATemplateJsonAsync(string section, string part)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{templatesAddress}sia/{section}/{part}/latest.json";
+            return await SendRequest(HttpMethod.Get, requestUri);
         }
 
         public async Task<GetSIAResultModel> GetSIAResultForMember(string memberId, string achievementId)
@@ -593,6 +605,25 @@ namespace Topo.Services
             var groupMembersResultModel = DeserializeObject<GetGroupMembersResultModel>(result);
 
             return groupMembersResultModel?.results ?? new List<GroupMember>();
+        }
+
+        // Every member's achievements of one type in the unit, in a single call, exactly as Terrain returns them (for reports
+        // that need every answer). The records include a member's earlier sections.
+        public async Task<string> GetUnitAchievementsJsonAsync(string unitId, string type)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{achievementsAddress}units/{unitId}/achievements?type={type}";
+            return await SendRequest(HttpMethod.Get, requestUri);
+        }
+
+        // What a template asks, by its path, for example "sia/cub/plan" or "oas/bushcraft/3"
+        public async Task<string> GetTemplateJsonAsync(string templatePath)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{templatesAddress}{templatePath}/latest.json";
+            return await SendRequest(HttpMethod.Get, requestUri);
         }
 
         public async Task<GetPeakAwardsResultsModel> GetPeakAwardResultsForMember(string memberId)

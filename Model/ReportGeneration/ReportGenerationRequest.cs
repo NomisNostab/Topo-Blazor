@@ -21,7 +21,9 @@
         ProposedActivities,
         ScoutingHistory,
         UnitReport,
-        SectionReport
+        SectionReport,
+        SiaProgress,
+        ReadyToSubmit
     }
 
     public enum OutputType
