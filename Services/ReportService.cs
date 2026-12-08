@@ -2814,9 +2814,13 @@ namespace Topo.Services
                 {
                     leaders.Add("New: " + string.Join(", ", unit.NewLeaders));
                 }
-                if (unit.DepartedLeaders.Count > 0)
+                foreach (var option in OutsideLeader.Options)
                 {
-                    leaders.Add("Departed: " + string.Join(", ", unit.DepartedLeaders));
+                    var names = unit.OutsideLeaders.Where(l => l.Status == option.Status).Select(l => l.Name).ToList();
+                    if (names.Count > 0)
+                    {
+                        leaders.Add($"{option.Label}: {names.Count}{Names(names)}");
+                    }
                 }
                 if (unit.YouthHelpers.Count > 0)
                 {
@@ -2844,6 +2848,7 @@ namespace Topo.Services
             {
                 "Youth are the unit's current youth members. A new member is one invested (Introduction to Section) in the period.",
                 "Terrain only lists current members, so people who left are found from the next section's unit, the roster saved by the last report and events they came to in the period.",
+                "Other leaders are adults who came to an event or were on the saved roster. Terrain only shows the groups of the person making the report, so someone outside them is Other/Unknown unless chosen.",
                 "Badges are those awarded in the period to current youth in this section; a member who jumped several Outdoor Adventure Skill levels at once only needs the highest."
             });
 
