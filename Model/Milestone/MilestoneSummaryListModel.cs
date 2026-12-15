@@ -11,6 +11,15 @@
         // so currentLevel stays at 3 either way. The report uses this to split "still working on
         // Milestone 3" from "has completed Milestone 3" into separate sections.
         public bool milestone3Awarded { get; set; }
+        // Milestones 1 and 2 awarded or approved. A Scout is listed under each milestone they have
+        // entries towards and have not completed, so the report needs to know which are done.
+        public bool milestone1Awarded { get; set; }
+        public bool milestone2Awarded { get; set; }
+        // How far through each milestone the Scout is (100 once it is awarded), for the milestones
+        // they are listed under besides the one they are on, where percentComplete does not apply
+        public int milestone1PercentComplete { get; set; }
+        public int milestone2PercentComplete { get; set; }
+        public int milestone3PercentComplete { get; set; }
         public int milestone1ParticipateCommunity { get; set; }
         public int milestone1ParticipateOutdoors { get; set; }
         public int milestone1ParticipateCreative { get; set; }

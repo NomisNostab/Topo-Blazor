@@ -5,13 +5,41 @@ namespace TopoReportFunctionTest
     [TestClass]
     public class MilestoneLayoutTests
     {
-        private static MilestoneSummaryListModel Scout(string name, string patrol, int level, bool milestone3Awarded = false) => new MilestoneSummaryListModel
+        // A Scout on the given milestone, with entries towards it only and the milestones before it completed
+        private static MilestoneSummaryListModel Scout(string name, string patrol, int level, bool milestone3Awarded = false)
         {
-            memberName = name, memberPatrol = patrol, currentLevel = level, milestone3Awarded = milestone3Awarded, percentComplete = 50,
-            milestone1ParticipateCommunity = 1, milestone1ParticipateOutdoors = 2, milestone1ParticipateCreative = 3, milestone1ParticipatePersonalGrowth = 4, milestone1Lead = 1, milestone1LeadArea = "Co",
-            milestone2ParticipateCommunity = 5, milestone2ParticipateOutdoors = 0, milestone2ParticipateCreative = 2, milestone2ParticipatePersonalGrowth = 1, milestone2Lead = 3, milestone2LeadArea = "O-3",
-            milestone3ParticipateCommunity = 4, milestone3ParticipateOutdoors = 3, milestone3ParticipateCreative = 2, milestone3ParticipatePersonalGrowth = 1, milestone3Lead = 6, milestone3LeadArea = "Co-2 O-4"
-        };
+            var scout = new MilestoneSummaryListModel { memberName = name, memberPatrol = patrol, currentLevel = level, milestone3Awarded = milestone3Awarded, percentComplete = 50 };
+            scout.milestone1Awarded = level > 1;
+            scout.milestone2Awarded = level > 2;
+            if (level == 1)
+            {
+                Milestone1Entries(scout);
+            }
+            if (level == 2)
+            {
+                Milestone2Entries(scout);
+            }
+            if (level == 3)
+            {
+                Milestone3Entries(scout);
+            }
+            return scout;
+        }
+
+        private static void Milestone1Entries(MilestoneSummaryListModel m)
+        {
+            m.milestone1ParticipateCommunity = 1; m.milestone1ParticipateOutdoors = 2; m.milestone1ParticipateCreative = 3; m.milestone1ParticipatePersonalGrowth = 4; m.milestone1Lead = 1; m.milestone1LeadArea = "Co";
+        }
+
+        private static void Milestone2Entries(MilestoneSummaryListModel m)
+        {
+            m.milestone2ParticipateCommunity = 5; m.milestone2ParticipateOutdoors = 0; m.milestone2ParticipateCreative = 2; m.milestone2ParticipatePersonalGrowth = 1; m.milestone2Lead = 3; m.milestone2LeadArea = "O-3";
+        }
+
+        private static void Milestone3Entries(MilestoneSummaryListModel m)
+        {
+            m.milestone3ParticipateCommunity = 4; m.milestone3ParticipateOutdoors = 3; m.milestone3ParticipateCreative = 2; m.milestone3ParticipatePersonalGrowth = 1; m.milestone3Lead = 6; m.milestone3LeadArea = "Co-2 O-4";
+        }
 
         private static (int r, int g, int b) Rgb(string hex) => (Convert.ToInt32(hex.Substring(1, 2), 16), Convert.ToInt32(hex.Substring(3, 2), 16), Convert.ToInt32(hex.Substring(5, 2), 16));
 
@@ -68,6 +96,56 @@ namespace TopoReportFunctionTest
             CollectionAssert.AreEqual(new[] { "Participate - 6", "Participate - 5", "Participate - 4", "Participate - 4" }, unit.Sections.Select(s => s.ParticipateHeading).ToList());
             CollectionAssert.AreEqual(new[] { "Lead - 2", "Lead - 4", "Lead - 6", "Lead - 6" }, unit.Sections.Select(s => s.LeadHeading).ToList());
             Assert.AreEqual("Ben", unit.Sections.Last().Rows.Single().Name);
+        }
+
+        [TestMethod]
+        public void AScoutWhoHasFinishedOneIsListedUnderEveryLaterMilestoneTheyHaveEntriesIn()
+        {
+            // finished Milestone 1 and has entries towards 2 and 3, neither finished
+            var amy = Scout("Amy", "Red", 2);
+            Milestone3Entries(amy);
+            amy.milestone2PercentComplete = 40;
+            amy.milestone3PercentComplete = 15;
+            amy.percentComplete = 40;
+            var ben = Scout("Ben", "Red", 2);
+
+            var sections = MilestoneLayout.Build(new[] { amy, ben }, false).Single().Sections;
+
+            CollectionAssert.AreEqual(new[] { "Milestone 2", "Milestone 3" }, sections.Select(s => s.Title).ToList());
+            CollectionAssert.AreEqual(new[] { "Amy", "Ben" }, sections[0].Rows.Select(r => r.Name).ToList());
+            CollectionAssert.AreEqual(new[] { "Amy" }, sections[1].Rows.Select(r => r.Name).ToList());
+            // under Milestone 3 she has Milestone 3's counts and percentage, not the ones for the milestone she is on
+            Assert.AreEqual(4, sections[1].Rows.Single().Participate[0].Count);
+            Assert.AreEqual(6, sections[1].Rows.Single().Lead.Count);
+            Assert.AreEqual(15, sections[1].Rows.Single().PercentComplete);
+            Assert.AreEqual(40, sections[0].Rows.First().PercentComplete);
+        }
+
+        [TestMethod]
+        public void AScoutWhoHasNotFinishedOneIsStillListedUnderItWithAnyEntriesTowardsTheLaterOnes()
+        {
+            var amy = Scout("Amy", "Red", 1);
+            Milestone2Entries(amy);
+
+            var sections = MilestoneLayout.Build(new[] { amy }, false).Single().Sections;
+
+            CollectionAssert.AreEqual(new[] { "Milestone 1", "Milestone 2" }, sections.Select(s => s.Title).ToList());
+        }
+
+        [TestMethod]
+        public void AFinishedMilestoneIsNotListedAndAMilestoneWithNoEntriesIsNotEither()
+        {
+            // finished 1, on 2 with nothing at 3 yet: only Milestone 2
+            var amy = Scout("Amy", "Red", 2);
+            var sections = MilestoneLayout.Build(new[] { amy }, false).Single().Sections;
+            CollectionAssert.AreEqual(new[] { "Milestone 2" }, sections.Select(s => s.Title).ToList());
+
+            // one who has finished everything is only under Completed, even with Milestone 1 and 2 counts kept
+            var ben = Scout("Ben", "Red", 3, milestone3Awarded: true);
+            Milestone1Entries(ben);
+            ben.milestone1Awarded = true;
+            sections = MilestoneLayout.Build(new[] { ben }, false).Single().Sections;
+            CollectionAssert.AreEqual(new[] { "Milestone 3 - Completed" }, sections.Select(s => s.Title).ToList());
         }
 
         [TestMethod]
