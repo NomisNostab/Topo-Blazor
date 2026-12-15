@@ -19,6 +19,8 @@ namespace Topo.Services
         public Dictionary<string, RosterSnapshot> PreviousRosters { get; set; } = new Dictionary<string, RosterSnapshot>();
         // Adults the leader has said are not leaders of each unit (a group leader, say), by SectionReportBuilder.KeyOf
         public Dictionary<string, HashSet<string>> NotLeadersByUnit { get; set; } = new Dictionary<string, HashSet<string>>();
+        // The statuses the leader has chosen for each unit's outside leaders, by SectionReportBuilder.KeyOf
+        public Dictionary<string, Dictionary<string, OutsideLeaderStatus>> LeaderStatusesByUnit { get; set; } = new Dictionary<string, Dictionary<string, OutsideLeaderStatus>>();
     }
 
     public class SectionReportResult
@@ -26,6 +28,8 @@ namespace Topo.Services
         public SectionReportSet Report { get; set; } = new SectionReportSet();
         // Each unit's roster as it is now, to save for the next report
         public Dictionary<string, RosterSnapshot> Rosters { get; set; } = new Dictionary<string, RosterSnapshot>();
+        // What each unit's report was built from, to build it again when a leader's status is changed
+        public Dictionary<string, SectionReportInput> Inputs { get; set; } = new Dictionary<string, SectionReportInput>();
     }
 
     public interface ISectionReportService
@@ -69,6 +73,8 @@ namespace Topo.Services
                 ? new List<GroupUnit>()
                 : await _terrainAPIService.GetGroupUnitsAsync(_storageService.GroupId);
             var awardNames = await AdditionalAwardNames.Get(_terrainAPIService);
+            progress?.Invoke("the group's members");
+            var listings = await GetListings(groupUnits);
 
             // What Terrain holds for a member is read once, even when they matter to two units' reports. Each kind of record is
             // read once for a whole unit (every record carries its member_id) instead of once per member, then handed out by member.
@@ -97,7 +103,11 @@ namespace Topo.Services
                     AwardNames = awardNames,
                     GroupUnitIds = groupUnits.Select(u => u.id).ToHashSet(),
                     Previous = request.PreviousRosters.GetValueOrDefault(unitId),
-                    NotLeaders = new HashSet<string>(request.NotLeadersByUnit.GetValueOrDefault(unitId) ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase)
+                    NotLeaders = new HashSet<string>(request.NotLeadersByUnit.GetValueOrDefault(unitId) ?? new HashSet<string>(), StringComparer.OrdinalIgnoreCase),
+                    GroupId = _storageService.GroupId ?? "",
+                    Listings = listings,
+                    LeaderStatuses = new Dictionary<string, OutsideLeaderStatus>(
+                        request.LeaderStatusesByUnit.GetValueOrDefault(unitId) ?? new Dictionary<string, OutsideLeaderStatus>(), StringComparer.OrdinalIgnoreCase)
                 };
 
                 progress?.Invoke($"{unitName}: events");
@@ -143,12 +153,61 @@ namespace Topo.Services
                     }
                 }
 
+                result.Inputs[unitId] = input;
                 result.Report.Sections.Add(SectionReportBuilder.Build(input));
                 result.Rosters[unitId] = SectionReportBuilder.TakeSnapshot(SectionReportBuilder.WithoutNotLeaders(members, input.NotLeaders), now);
             }
 
             return result;
         }
+
+        // Everyone Terrain lists in the leader's groups. The units' member lists hold the group's youth and leaders; the
+        // group lists add adults who have no unit, and members of any other group the leader belongs to. A list that can't
+        // be read is skipped: those people are then shown as unknown.
+        private async Task<List<TerrainListing>> GetListings(List<GroupUnit> groupUnits)
+        {
+            var listings = new List<TerrainListing>();
+            var groupId = _storageService.GroupId ?? "";
+            foreach (var unit in groupUnits)
+            {
+                try
+                {
+                    var members = await _membersService.GetMembersAsync(unit.id);
+                    listings.AddRange(members.Select(m => new TerrainListing
+                    {
+                        Id = m.id,
+                        MemberNumber = m.member_number,
+                        GroupId = groupId,
+                        UnitId = unit.id,
+                        UnitName = unit.name,
+                        AdultLeader = UnitReportBuilder.IsLeader(m) && !UnitReportBuilder.IsYouthHelper(m),
+                        Active = IsActive(m.status)
+                    }));
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            var groups = (_storageService.GetProfilesResult?.profiles ?? Array.Empty<Topo.Model.Login.Profile>())
+                .Where(p => !string.IsNullOrEmpty(p.group?.id))
+                .GroupBy(p => p.group!.id!)
+                .ToDictionary(g => g.Key, g => g.First().group!.name ?? "");
+            foreach (var group in groups)
+            {
+                try
+                {
+                    var members = await _terrainAPIService.GetGroupMembersAsync(group.Key);
+                    listings.AddRange(members.SelectMany(m => SectionReportBuilder.ListingsOf(m, group.Key, group.Value, DateTime.Today)));
+                }
+                catch (Exception)
+                {
+                }
+            }
+            return listings;
+        }
+
+        private static bool IsActive(string status) => string.IsNullOrEmpty(status) || status == "active";
 
         // A unit's Introductions to Section and its youth's badge records, each read once for the whole unit
         private async Task<ILookup<string, Topo.Model.Progress.Result>> IntrosOf(string unitId, Dictionary<string, ILookup<string, Topo.Model.Progress.Result>> cache)

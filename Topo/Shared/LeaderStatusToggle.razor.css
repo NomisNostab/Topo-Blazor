@@ -1,0 +1,51 @@
+/* The same pill as the one for why a youth left: dashed while unknown, then filled */
+.pill {
+    display: inline-block;
+    cursor: pointer;
+    user-select: none;
+    font-weight: bold;
+    font-size: 0.7rem;
+    line-height: 1.3rem;
+    height: 1.4rem;
+    min-width: 6.5rem;
+    text-align: center;
+    padding: 0 0.6rem;
+    border-radius: 999px;
+    border: 1px dashed #c6c6c6;
+    color: #6c757d;
+    white-space: nowrap;
+}
+
+.pill.left-scouting,
+.pill.moved-group,
+.pill.moved-section,
+.pill.moved-role,
+.pill.guest-leader {
+    border-style: solid;
+    color: #fff;
+}
+
+.pill.left-scouting {
+    background-color: #9ca3af;
+    border-color: #9ca3af;
+}
+
+.pill.moved-group {
+    background-color: #f59e0b;
+    border-color: #f59e0b;
+}
+
+.pill.moved-section {
+    background-color: #10b981;
+    border-color: #10b981;
+}
+
+.pill.moved-role {
+    background-color: #0ea5e9;
+    border-color: #0ea5e9;
+}
+
+.pill.guest-leader {
+    background-color: #6366f1;
+    border-color: #6366f1;
+}

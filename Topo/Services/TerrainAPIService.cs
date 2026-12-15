@@ -59,6 +59,7 @@ namespace Topo.Services
         public Task<Topo.Model.AdditionalAwards.GetUnitAchievementsResultModel> GetAdditionalAwardResultsForMember(string memberId);
         public Task<GetMemberAchievementsResultModel> GetAllAchievementsForMember(string memberId);
         public Task<List<GroupUnit>> GetGroupUnitsAsync(string groupId);
+        public Task<List<GroupMember>> GetGroupMembersAsync(string groupId);
         public Task<string> GetUnitAchievementsJsonAsync(string unitId, string type);
         public Task<string> GetTemplateJsonAsync(string templatePath);
     }
@@ -592,6 +593,18 @@ namespace Topo.Services
             {
                 return new List<GroupUnit>();
             }
+        }
+
+        // The group's current members, including those with no unit
+        public async Task<List<GroupMember>> GetGroupMembersAsync(string groupId)
+        {
+            await RefreshTokenAsync();
+
+            string requestUri = $"{membersAddress}groups/{groupId}/members";
+            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var groupMembersResultModel = DeserializeObject<GetGroupMembersResultModel>(result);
+
+            return groupMembersResultModel?.results ?? new List<GroupMember>();
         }
 
         // Every member's achievements of one type in the unit, in a single call, exactly as Terrain returns them (for reports

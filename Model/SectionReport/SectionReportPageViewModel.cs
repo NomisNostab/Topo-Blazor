@@ -1,5 +1,8 @@
 namespace Topo.Model.SectionReport
 {
+    // A status chosen on the report for an adult outside a unit; no status goes back to what Topo makes of them
+    public record LeaderStatusChoice(string UnitId, string Key, OutsideLeaderStatus? Status);
+
     public class SectionReportPageViewModel
     {
         public string GroupName { get; set; } = string.Empty;

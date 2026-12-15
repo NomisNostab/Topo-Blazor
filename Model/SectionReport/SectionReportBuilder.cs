@@ -42,6 +42,20 @@ namespace Topo.Model.SectionReport
         public SectionMemberRecords Records { get; set; } = new SectionMemberRecords();
     }
 
+    // Someone as Terrain lists them in one of the leader's groups: in a unit's member list, or in the group's
+    public class TerrainListing
+    {
+        public string Id { get; set; } = string.Empty;
+        public string MemberNumber { get; set; } = string.Empty;
+        public string GroupId { get; set; } = string.Empty;
+        public string GroupName { get; set; } = string.Empty;
+        // Blank when the group lists them without a unit
+        public string UnitId { get; set; } = string.Empty;
+        public string UnitName { get; set; } = string.Empty;
+        public bool AdultLeader { get; set; }
+        public bool Active { get; set; } = true;
+    }
+
     public class SectionReportInput
     {
         public string UnitId { get; set; } = string.Empty;
@@ -65,6 +79,11 @@ namespace Topo.Model.SectionReport
         public HashSet<string> NotLeaders { get; set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         // The members of the next section's unit, when the person can see it
         public List<NextSectionMember> NextSectionMembers { get; set; } = new List<NextSectionMember>();
+        public string GroupId { get; set; } = string.Empty;
+        // Everyone listed in the leader's groups, to tell what an adult from outside the unit is now
+        public List<TerrainListing> Listings { get; set; } = new List<TerrainListing>();
+        // The statuses the leader has chosen, by SectionReportBuilder.KeyOf. Anyone here is taken to be a leader.
+        public Dictionary<string, OutsideLeaderStatus> LeaderStatuses { get; set; } = new Dictionary<string, OutsideLeaderStatus>(StringComparer.OrdinalIgnoreCase);
     }
 
     public static class SectionReportBuilder
@@ -120,6 +139,31 @@ namespace Topo.Model.SectionReport
         public static List<MemberListModel> WithoutNotLeaders(IEnumerable<MemberListModel> members, ISet<string> notLeaders) =>
             members.Where(m => !(UnitReportBuilder.IsLeader(m) && notLeaders.Contains(KeyOf(m)))).ToList();
 
+        // One listing for each unit the group lists a member in, or one without a unit. An adult leader is 18 or over with a
+        // leader's role in the group or the adult leader duty in a unit; unit leaders and patrol leaders are youth.
+        public static IEnumerable<TerrainListing> ListingsOf(GroupMember member, string groupId, string groupName, DateTime today)
+        {
+            var theirUnits = member.units ?? Array.Empty<GroupMemberUnit>();
+            var adult = DateTime.TryParseExact(member.date_of_birth, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.None, out var born)
+                && born <= today.AddYears(-18)
+                && (member.role == "leader" || theirUnits.Any(u => u.duty == "adult_leader"));
+            TerrainListing Listing(string unitId, string unitName) => new TerrainListing
+            {
+                Id = member.id,
+                MemberNumber = member.member_number,
+                GroupId = groupId,
+                GroupName = groupName,
+                UnitId = unitId,
+                UnitName = unitName,
+                AdultLeader = adult,
+                Active = string.IsNullOrEmpty(member.status) || member.status == "active"
+            };
+            // a unit of another group is that group's business
+            var units = theirUnits.Where(u => u.group == null || u.group.id == groupId).ToList();
+            return units.Count == 0 ? new[] { Listing("", "") } : units.Select(u => Listing(u.id, u.name ?? ""));
+        }
+
         public static RosterSnapshot TakeSnapshot(IEnumerable<MemberListModel> members, DateTime savedOn)
         {
             var list = Distinct(members);
@@ -161,12 +205,140 @@ namespace Topo.Model.SectionReport
                 .OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
             model.Ages = AgeProfileOf(youth, section);
 
+            var outside = OutsideLeadersOf(input, leaders, currentKeys);
             AddInvestedAndNew(input, model, youth, section);
-            AddDepartures(input, model, currentKeys, section);
-            AddLeaderChanges(input, model, leaders, currentKeys);
-            AddEvents(input, model);
+            AddDepartures(input, model, currentKeys, outside, section);
+            AddNewLeaders(input, model, leaders);
+            model.OutsideLeaders = outside.Values.OrderBy(l => l.Name, StringComparer.OrdinalIgnoreCase).ToList();
+            AddEvents(input, model, outside);
             AddBadges(input, model, youth, section);
             return model;
+        }
+
+        // Builds a unit's report again after the leader changes a status, keeping why each youth left
+        public static SectionReportModel Rebuild(SectionReportInput input, SectionReportModel previous)
+        {
+            var model = Build(input);
+            var chosen = previous.Departed.ToDictionary(d => d.Key, d => d.Status, StringComparer.OrdinalIgnoreCase);
+            foreach (var departed in model.Departed)
+            {
+                if (chosen.TryGetValue(departed.Key, out var status))
+                {
+                    departed.Status = status;
+                }
+            }
+            return model;
+        }
+
+        // The adults who are not the unit's leaders now: those the saved roster had as leaders, and those who came to the unit's
+        // own events in the period. Terrain's attendance doesn't say who is an adult, so that comes from the groups' member
+        // lists. Someone in no list counts as a leader only if an event records them as one or the leader says so.
+        private static Dictionary<string, OutsideLeader> OutsideLeadersOf(SectionReportInput input, List<MemberListModel> leaders, HashSet<string> currentKeys)
+        {
+            var outside = new Dictionary<string, OutsideLeader>(StringComparer.OrdinalIgnoreCase);
+            var leaderKeys = leaders.Select(l => PersonKey(l.member_number, l.id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var listings = input.Listings.ToLookup(l => PersonKey(l.MemberNumber, l.Id), StringComparer.OrdinalIgnoreCase);
+            var formerLeaders = (input.Previous?.Leaders ?? new List<RosterPerson>())
+                .Select(p => PersonKey(p.MemberNumber, p.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var knownYouth = (input.Previous?.Youth ?? new List<RosterPerson>()).Concat(input.NextSectionMembers.Select(n => n.Person))
+                .Select(p => PersonKey(p.MemberNumber, p.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            void Add(string key, string name, string found)
+            {
+                if (outside.ContainsKey(key) || leaderKeys.Contains(key) || input.NotLeaders.Contains(key))
+                {
+                    return;
+                }
+                var theirs = listings[key].ToList();
+                var chosen = input.LeaderStatuses.TryGetValue(key, out var status);
+                outside[key] = new OutsideLeader
+                {
+                    Key = key,
+                    Name = name,
+                    Source = WhereNow(input, theirs) ?? found,
+                    Status = chosen ? status : StatusOf(input, theirs, formerLeaders.Contains(key), currentKeys.Contains(key)),
+                    Chosen = chosen
+                };
+            }
+
+            foreach (var person in input.Previous?.Leaders ?? new List<RosterPerson>())
+            {
+                var when = input.Previous!.SavedOn.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
+                Add(PersonKey(person.MemberNumber, person.Id), person.Name, $"On the roster saved {when}");
+            }
+
+            foreach (var evt in EventsInPeriod(input).Where(e => e.Scope != "group"))
+            {
+                var recordedAsLeader = (evt.Event.attendance?.leader_members ?? new Attendance_Members[0])
+                    .Select(a => PersonKey(a.member_number, a.id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                foreach (var person in Attendees(evt.Event, input.NotLeaders))
+                {
+                    var key = PersonKey(person.member_number, person.id);
+                    if (currentKeys.Contains(key))
+                    {
+                        continue;
+                    }
+                    var theirs = listings[key].ToList();
+                    var isLeader = input.LeaderStatuses.ContainsKey(key)
+                        || theirs.Any(l => l.AdultLeader)
+                        || (theirs.Count == 0 && !knownYouth.Contains(key) && recordedAsLeader.Contains(key));
+                    if (isLeader)
+                    {
+                        Add(key, $"{person.first_name} {person.last_name}".Trim(), "Came to an event in the period");
+                    }
+                }
+            }
+            return outside;
+        }
+
+        // Terrain only shows the groups the leader belongs to, so someone in none of them may have left Scouting or moved to
+        // another group: that is Unknown. A move is only told apart from a visit for someone an earlier roster had as a leader.
+        // Where more than one applies, the first wins: left Scouting, moved group, moved section, moved role.
+        private static OutsideLeaderStatus StatusOf(SectionReportInput input, List<TerrainListing> theirs, bool ledHere, bool inUnit)
+        {
+            var active = theirs.Where(l => l.Active).ToList();
+            if (theirs.Count > 0 && active.Count == 0)
+            {
+                return OutsideLeaderStatus.LeftScouting;
+            }
+            if (!ledHere)
+            {
+                return active.Count > 0 ? OutsideLeaderStatus.GuestLeader : OutsideLeaderStatus.Unknown;
+            }
+            if (!inUnit && active.Count == 0)
+            {
+                return OutsideLeaderStatus.Unknown;
+            }
+            if (!inUnit && active.All(l => l.GroupId != input.GroupId))
+            {
+                return OutsideLeaderStatus.MovedGroup;
+            }
+            if (active.Any(l => l.GroupId == input.GroupId && l.UnitId != "" && l.UnitId != input.UnitId))
+            {
+                return OutsideLeaderStatus.MovedSection;
+            }
+            return OutsideLeaderStatus.MovedRole;
+        }
+
+        // Where Terrain lists someone other than this unit, if it does
+        private static string? WhereNow(SectionReportInput input, List<TerrainListing> theirs)
+        {
+            var elsewhere = theirs.Where(l => l.Active && l.UnitId != input.UnitId).ToList();
+            var units = elsewhere.Where(l => l.GroupId == input.GroupId && l.UnitName != "").Select(l => l.UnitName).Distinct().ToList();
+            if (units.Count > 0)
+            {
+                return "In " + string.Join(", ", units);
+            }
+            var otherGroup = elsewhere.FirstOrDefault(l => l.GroupId != input.GroupId && l.GroupName != "");
+            if (otherGroup != null)
+            {
+                return "In " + otherGroup.GroupName;
+            }
+            if (elsewhere.Count > 0)
+            {
+                return "In the group";
+            }
+            return theirs.Any(l => l.Active) ? "Still in the unit" : null;
         }
 
         // Invested = has an Introduction to Section for this section. New = invested in the period, and a new member came
@@ -240,20 +412,30 @@ namespace Topo.Model.SectionReport
             return counts.Where(c => c.Value > 0).Select(c => new UnitBadgeCount { Name = c.Key, Count = c.Value }).ToList();
         }
 
-        // Who is no longer in the unit: people now in the next section's unit, anyone on the roster saved by the last report
-        // who has gone, and anyone who came to the unit's events in the period but is not a member now.
-        private static void AddDepartures(SectionReportInput input, SectionReportModel model, HashSet<string> currentKeys, string section)
+        // Which youth are no longer in the unit: people now in the next section's unit, anyone on the roster saved by the last
+        // report who has gone, and anyone who came to the unit's events in the period, is not a member now and isn't known to
+        // be a leader.
+        private static void AddDepartures(SectionReportInput input, SectionReportModel model, HashSet<string> currentKeys,
+            Dictionary<string, OutsideLeader> outside, string section)
         {
             var departed = new Dictionary<string, DepartedMember>(StringComparer.OrdinalIgnoreCase);
             var nextSection = model.NextSection;
             var nextKeys = input.NextSectionMembers.Select(n => PersonKey(n.Person.MemberNumber, n.Person.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
-            DepartedMember Add(string id, string number, string name, string source)
+            var listed = input.Listings.Select(l => PersonKey(l.MemberNumber, l.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            void Add(string id, string number, string name, string source, bool fromEvent = false)
             {
                 var key = PersonKey(number, id);
+                // someone the leader has said is a leader is not a youth who left
+                if (input.LeaderStatuses.ContainsKey(key))
+                {
+                    return;
+                }
                 if (!departed.TryGetValue(key, out var entry))
                 {
                     entry = new DepartedMember { Id = id, MemberNumber = number, Name = name, Source = source };
+                    entry.CouldBeLeader = fromEvent && !listed.Contains(key) && !nextKeys.Contains(key);
                     // someone now in the next section's unit has moved up
                     if (nextKeys.Contains(key))
                     {
@@ -262,7 +444,6 @@ namespace Topo.Model.SectionReport
                     }
                     departed[key] = entry;
                 }
-                return entry;
             }
 
             // Moving up in the period: invested in the next section in the period, with records from this section
@@ -298,54 +479,35 @@ namespace Topo.Model.SectionReport
 
             foreach (var evt in EventsInPeriod(input).Where(e => e.Scope != "group"))
             {
-                var leaderKeys = (evt.Event.attendance?.leader_members ?? new Attendance_Members[0])
-                    .Select(a => PersonKey(a.member_number, a.id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var person in Attendees(evt.Event, input.NotLeaders))
                 {
                     var key = PersonKey(person.member_number, person.id);
-                    if (currentKeys.Contains(key) || leaderKeys.Contains(key))
+                    if (currentKeys.Contains(key) || outside.ContainsKey(key))
                     {
                         continue;
                     }
-                    Add(person.id, person.member_number, $"{person.first_name} {person.last_name}".Trim(), "Came to an event in the period");
+                    Add(person.id, person.member_number, $"{person.first_name} {person.last_name}".Trim(), "Came to an event in the period", fromEvent: true);
                 }
             }
 
             model.Departed = departed.Values.OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
-        // New and departed leaders can only be named against a roster saved by an earlier report, plus leaders who came
-        // to events in the period but aren't in the unit now.
-        private static void AddLeaderChanges(SectionReportInput input, SectionReportModel model, List<MemberListModel> leaders, HashSet<string> currentKeys)
+        // New leaders can only be named against a roster saved by an earlier report
+        private static void AddNewLeaders(SectionReportInput input, SectionReportModel model, List<MemberListModel> leaders)
         {
-            var departed = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-            if (input.Previous != null)
+            if (input.Previous == null)
             {
-                var previousKeys = input.Previous.Leaders.Select(p => PersonKey(p.MemberNumber, p.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-                model.NewLeaders = leaders
-                    .Where(l => !previousKeys.Contains(PersonKey(l.member_number, l.id)))
-                    .Select(Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
-                foreach (var person in input.Previous.Leaders.Where(p => !currentKeys.Contains(PersonKey(p.MemberNumber, p.Id)) && !input.NotLeaders.Contains(PersonKey(p.MemberNumber, p.Id))))
-                    departed[PersonKey(person.MemberNumber, person.Id)] = person.Name;
+                return;
             }
-
-            foreach (var evt in EventsInPeriod(input).Where(e => e.Scope != "group"))
-            {
-                foreach (var person in evt.Event.attendance?.leader_members ?? new Attendance_Members[0])
-                {
-                    var key = PersonKey(person.member_number, person.id);
-                    if (!currentKeys.Contains(key) && !input.NotLeaders.Contains(key))
-                    {
-                        departed.TryAdd(key, $"{person.first_name} {person.last_name}".Trim());
-                    }
-                }
-            }
-
-            model.DepartedLeaders = departed.Values.OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
+            var previousKeys = input.Previous.Leaders.Select(p => PersonKey(p.MemberNumber, p.Id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            model.NewLeaders = leaders
+                .Where(l => !previousKeys.Contains(PersonKey(l.member_number, l.id)))
+                .Select(Name).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         // Past events (from the start of the period up to now or the end of the period) and the ones still to come
-        private static void AddEvents(SectionReportInput input, SectionReportModel model)
+        private static void AddEvents(SectionReportInput input, SectionReportModel model, Dictionary<string, OutsideLeader> outside)
         {
             var current = WithoutNotLeaders(Distinct(input.CurrentMembers), input.NotLeaders).ToDictionary(m => PersonKey(m.member_number, m.id), m => m, StringComparer.OrdinalIgnoreCase);
             ReportEvent ToReportEvent(UnitEventInput item)
@@ -353,8 +515,6 @@ namespace Topo.Model.SectionReport
                 var evt = item.Event;
                 var youth = 0;
                 var leaders = 0;
-                var leaderKeys = (evt.attendance?.leader_members ?? new Attendance_Members[0])
-                    .Select(a => PersonKey(a.member_number, a.id)).ToHashSet(StringComparer.OrdinalIgnoreCase);
                 foreach (var person in Attendees(evt, input.NotLeaders))
                 {
                     var key = PersonKey(person.member_number, person.id);
@@ -363,7 +523,7 @@ namespace Topo.Model.SectionReport
                     {
                         continue;
                     }
-                    var isLeader = current.TryGetValue(key, out var member) ? UnitReportBuilder.IsLeader(member) : leaderKeys.Contains(key);
+                    var isLeader = current.TryGetValue(key, out var member) ? UnitReportBuilder.IsLeader(member) : outside.ContainsKey(key);
                     if (isLeader)
                     {
                         leaders++;

@@ -1,0 +1,29 @@
+@using Topo.Model.SectionReport
+
+@* What an adult from outside the unit is to it now. One pill that cycles through the statuses on each click, like the pill for
+   why a youth left. *@
+<span class="pill @CssClass" title="Click to change" aria-label="Status of @Name" @onclick="Next">@Label</span>
+
+@code {
+    [Parameter] public OutsideLeaderStatus Status { get; set; }
+    [Parameter] public string Name { get; set; } = "";
+    [Parameter] public EventCallback<OutsideLeaderStatus> Changed { get; set; }
+
+    private string Label => OutsideLeader.Options.First(o => o.Status == Status).Label;
+
+    private string CssClass => Status switch
+    {
+        OutsideLeaderStatus.LeftScouting => "left-scouting",
+        OutsideLeaderStatus.MovedGroup => "moved-group",
+        OutsideLeaderStatus.MovedSection => "moved-section",
+        OutsideLeaderStatus.MovedRole => "moved-role",
+        OutsideLeaderStatus.GuestLeader => "guest-leader",
+        _ => "unset"
+    };
+
+    private Task Next()
+    {
+        var index = Array.FindIndex(OutsideLeader.Options, o => o.Status == Status);
+        return Changed.InvokeAsync(OutsideLeader.Options[(index + 1) % OutsideLeader.Options.Length].Status);
+    }
+}
