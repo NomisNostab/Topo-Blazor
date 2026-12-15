@@ -258,12 +258,14 @@ namespace Topo.Services
         private async Task<Dictionary<string, (float nights, float kms)>> ReadLogbookTotals(List<MemberListModel> youth, Action<string>? progress)
         {
             var totals = new Dictionary<string, (float nights, float kms)>();
+            // the Reading line names each Scout the short way, as the reports do
+            var shortNames = SignInSheetLayout.GetDisplayNames(youth, false);
             try
             {
                 for (var i = 0; i < youth.Count; i++)
                 {
                     var member = youth[i];
-                    progress?.Invoke($"{member.first_name} {member.last_name} ({i + 1} of {youth.Count})");
+                    progress?.Invoke($"{(shortNames.TryGetValue(member.id, out var shortName) ? shortName : member.first_name)} ({i + 1} of {youth.Count})");
                     await _terrainAPIService.AssumeProfile(member.id);
                     var metrics = await _terrainAPIService.GetMemberLogbookMetrics(member.id);
                     await _terrainAPIService.RevokeAssumedProfiles();
