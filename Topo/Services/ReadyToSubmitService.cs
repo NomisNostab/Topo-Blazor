@@ -12,7 +12,7 @@ namespace Topo.Services
 
     public interface IReadyToSubmitService
     {
-        public Task<ReadyToSubmitData> LoadAsync(string unitId, List<MemberListModel> youth, string section, Action<string>? progress = null);
+        public Task<ReadyToSubmitData> LoadAsync(string unitId, List<MemberListModel> youth, string section, Action<string>? progress = null, CancellationToken cancellationToken = default);
     }
 
     public class ReadyToSubmitService : IReadyToSubmitService
@@ -33,7 +33,7 @@ namespace Topo.Services
             _terrainAPIService = terrainAPIService;
         }
 
-        public async Task<ReadyToSubmitData> LoadAsync(string unitId, List<MemberListModel> youth, string section, Action<string>? progress = null)
+        public async Task<ReadyToSubmitData> LoadAsync(string unitId, List<MemberListModel> youth, string section, Action<string>? progress = null, CancellationToken cancellationToken = default)
         {
             var data = new ReadyToSubmitData();
             var ordered = ReadyToSubmitBuilder.InPatrolOrder(youth);
@@ -45,6 +45,7 @@ namespace Topo.Services
             {
                 progress?.Invoke("the unit's records");
                 var responses = await Task.WhenAll(Types.Select(type => _terrainAPIService.GetUnitAchievementsJsonAsync(unitId, type)));
+                cancellationToken.ThrowIfCancellationRequested();
                 byMember = responses.SelectMany(ReadyParsers.ParseAchievements).ToLookup(r => r.MemberId);
             }
             foreach (var member in ordered)
@@ -67,6 +68,7 @@ namespace Topo.Services
             var done = 0;
             foreach (var path in formPaths)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 progress?.Invoke($"Checking what the forms ask ({++done} of {formPaths.Count + oasPaths.Count})");
                 if (!_formTemplates.ContainsKey(path))
                 {
@@ -84,6 +86,7 @@ namespace Topo.Services
             }
             foreach (var path in oasPaths)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 progress?.Invoke($"Checking what the stages ask ({++done} of {formPaths.Count + oasPaths.Count})");
                 if (!_oasTemplates.ContainsKey(path))
                 {

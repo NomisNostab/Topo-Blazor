@@ -105,7 +105,7 @@ namespace Topo.Services
                 var calendarKey = string.Join(",", calendarIds.OrderBy(c => c));
                 if (calendarIds.Length > 0 && !eventsByCalendars.ContainsKey(calendarKey))
                 {
-                    eventsByCalendars[calendarKey] = await _unitReportService.GetEventsForCalendars(request.From, request.To, calendarIds);
+                    eventsByCalendars[calendarKey] = await _unitReportService.GetEventsForCalendars(request.From, request.To, calendarIds, progress: step => progress?.Invoke($"{unitName}: {step}"));
                 }
                 if (calendarIds.Length > 0)
                 {
