@@ -48,6 +48,7 @@ namespace Topo.Controller
 
         private static string RosterKey(string unitId) => $"SectionReportRoster_{unitId}";
         private static string NotLeadersKey(string unitId) => $"SectionReportNotLeaders_{unitId}";
+        private static string LeaderStatusKey(string unitId) => $"SectionReportLeaderStatus_{unitId}";
 
         // The adults the report counts as leaders of each ticked unit, for the leader to say which are not (a group leader, say)
         public Dictionary<string, List<MemberListModel>> LeadersByUnit = new Dictionary<string, List<MemberListModel>>();
@@ -112,6 +113,39 @@ namespace Topo.Controller
             catch (Exception)
             {
                 return new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            }
+        }
+
+        // Kept in this browser, so the next report shows the same status
+        internal async Task SetLeaderStatus(LeaderStatusChoice choice)
+        {
+            if (Result == null || !Result.Inputs.TryGetValue(choice.UnitId, out var input))
+            {
+                return;
+            }
+            if (choice.Status == null)
+            {
+                input.LeaderStatuses.Remove(choice.Key);
+            }
+            else
+            {
+                input.LeaderStatuses[choice.Key] = choice.Status.Value;
+            }
+            var index = Result.Report.Sections.FindIndex(s => s.UnitId == choice.UnitId);
+            Result.Report.Sections[index] = SectionReportBuilder.Rebuild(input, Result.Report.Sections[index]);
+            await _localStorageService.SetItemAsync(LeaderStatusKey(choice.UnitId), input.LeaderStatuses);
+        }
+
+        private async Task<Dictionary<string, OutsideLeaderStatus>> ReadLeaderStatuses(string unitId)
+        {
+            try
+            {
+                var statuses = await _localStorageService.GetItemAsync<Dictionary<string, OutsideLeaderStatus>>(LeaderStatusKey(unitId));
+                return statuses ?? new Dictionary<string, OutsideLeaderStatus>();
+            }
+            catch (Exception)
+            {
+                return new Dictionary<string, OutsideLeaderStatus>();
             }
         }
 
@@ -251,6 +285,7 @@ namespace Topo.Controller
                     request.PreviousRosters[unitId] = saved;
                 }
                 request.NotLeadersByUnit[unitId] = await ReadNotLeaders(unitId);
+                request.LeaderStatusesByUnit[unitId] = await ReadLeaderStatuses(unitId);
             }
 
             Busy = true;
