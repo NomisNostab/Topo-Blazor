@@ -33,7 +33,7 @@ namespace Topo.Model.ReadyToSubmit
                     };
                     if (DateTime.TryParse(Text(item, "status_updated"), CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var updated))
                     {
-                        record.StatusUpdated = updated.ToLocalTime();
+                        record.StatusUpdated = ReportDate.ForReport(updated);
                     }
                     records.Add(record);
                 }
