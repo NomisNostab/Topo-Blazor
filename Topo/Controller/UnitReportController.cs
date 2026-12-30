@@ -27,6 +27,11 @@ namespace Topo.Controller
         [Inject]
         public NavigationManager NavigationManager { get; set; }
 
+        [Inject]
+        public Blazored.LocalStorage.ILocalStorageService _localStorageService { get; set; }
+
+        private const string KmPerPersonKey = "UnitReportKmPerPerson";
+
         public UnitReportPageViewModel model = new UnitReportPageViewModel();
         // Where "All time" starts searching from
         private static readonly DateTime EarliestDate = new DateTime(2018, 1, 1);
@@ -118,6 +123,7 @@ namespace Topo.Controller
                 var report = await _unitReportService.GetUnitReport(model.UnitId, from, to, model.SelectedCalendars.ToArray(),
                     step => { Progress = step; InvokeAsync(StateHasChanged); });
                 report.AllTime = model.AllTime;
+                report.KmPerPerson = await ReadKmPerPerson();
                 model.Report = report;
             }
             catch (Exception)
@@ -128,6 +134,24 @@ namespace Topo.Controller
             {
                 Busy = false;
                 Progress = "";
+            }
+        }
+
+        // The way of counting km is kept in this browser, so it stays chosen for the next report
+        internal async Task SaveKmPerPerson(bool perPerson)
+        {
+            await _localStorageService.SetItemAsync(KmPerPersonKey, perPerson);
+        }
+
+        private async Task<bool> ReadKmPerPerson()
+        {
+            try
+            {
+                return await _localStorageService.GetItemAsync<bool>(KmPerPersonKey);
+            }
+            catch (Exception)
+            {
+                return false;
             }
         }
 
