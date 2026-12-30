@@ -12,6 +12,43 @@ namespace Topo.Model.SectionReport
         LeftScouting
     }
 
+    // What an adult who came to the unit's events, or led it before, is to the unit now. Terrain suggests one and the
+    // leader can change it.
+    public enum OutsideLeaderStatus
+    {
+        Unknown = 0,
+        LeftScouting = 1,
+        MovedGroup = 2,
+        MovedSection = 3,
+        MovedRole = 4,
+        // Still active elsewhere, and came to help
+        GuestLeader = 5
+    }
+
+    // An adult who is not one of the unit's leaders now but was on the roster saved by the last report, or came to an event
+    public class OutsideLeader
+    {
+        // In the order they are offered and printed
+        public static readonly (OutsideLeaderStatus Status, string Label)[] Options =
+        {
+            (OutsideLeaderStatus.LeftScouting, "Left Scouting"),
+            (OutsideLeaderStatus.MovedGroup, "Moved Group"),
+            (OutsideLeaderStatus.MovedSection, "Moved Section"),
+            (OutsideLeaderStatus.MovedRole, "Moved Role"),
+            (OutsideLeaderStatus.GuestLeader, "Guest Leader"),
+            (OutsideLeaderStatus.Unknown, "Other/Unknown")
+        };
+
+        // The member number, or the id when there is none
+        public string Key { get; set; } = string.Empty;
+        public string Name { get; set; } = string.Empty;
+        // Where Topo found them, e.g. "In Cub Unit"
+        public string Source { get; set; } = string.Empty;
+        public OutsideLeaderStatus Status { get; set; } = OutsideLeaderStatus.Unknown;
+        // The leader has chosen the status, or said this is a leader, so it can be undone
+        public bool Chosen { get; set; }
+    }
+
     public class DepartedMember
     {
         public string Id { get; set; } = string.Empty;
@@ -20,6 +57,9 @@ namespace Topo.Model.SectionReport
         // Where Topo found them, e.g. "Now in Scouts"
         public string Source { get; set; } = string.Empty;
         public DepartureStatus Status { get; set; } = DepartureStatus.Unset;
+        // Only known from an event's attendance, which doesn't say whether this is a youth or an adult
+        public bool CouldBeLeader { get; set; }
+        public string Key => string.IsNullOrEmpty(MemberNumber) ? Id : MemberNumber;
     }
 
     // Where a new member came from; it decides which investiture items they are given
@@ -157,7 +197,7 @@ namespace Topo.Model.SectionReport
         public List<LeaderEntry> YouthHelpers { get; set; } = new List<LeaderEntry>();
         public AgeProfile Ages { get; set; } = new AgeProfile();
         public List<string> NewLeaders { get; set; } = new List<string>();
-        public List<string> DepartedLeaders { get; set; } = new List<string>();
+        public List<OutsideLeader> OutsideLeaders { get; set; } = new List<OutsideLeader>();
 
         // When a roster was saved by an earlier report; new and departed leaders can only be named against one
         public DateTime? SavedRosterDate { get; set; }
