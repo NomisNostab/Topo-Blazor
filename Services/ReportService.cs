@@ -2609,8 +2609,9 @@ namespace Topo.Services
                     sheet.Range[rowNumber, 6].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignRight;
                     sheet.Range[rowNumber, 7].Text = "Presented";
                     sheet.Range[rowNumber, 7].CellStyle.HorizontalAlignment = ExcelHAlign.HAlignRight;
+                    sheet.Range[rowNumber, 8].Text = "To award";
                 }
-                sheet.Range[rowNumber, 1, rowNumber, 7].CellStyle.Font.Bold = true;
+                sheet.Range[rowNumber, 1, rowNumber, 8].CellStyle.Font.Bold = true;
 
                 sheet.SetRowHeight(rowNumber, 20);
 
@@ -2625,13 +2626,20 @@ namespace Topo.Services
                         sheet.Range[rowNumber, 6].DateTime = approval.awarded_date.Value;
                     if (approval.presented_date.HasValue)
                         sheet.Range[rowNumber, 7].DateTime = approval.presented_date.Value;
+                    sheet.Range[rowNumber, 8].Text = approval.to_award;
+                    // A Camper or Walkabout Award that is earned and not yet in Terrain is red. A lower level that is not the highest is not
+                    // handed over, so it is left unshaded.
+                    if (approval.achievement_type == "additional_award" && approval.to_award == "Award")
+                    {
+                        sheet.Range[rowNumber, 2, rowNumber, 8].CellStyle.Color = Color.Red;
+                    }
                 }
             }
 
             // nothing to fit when there are no approvals
             if (rowNumber >= 4)
             {
-                sheet.Range[4, 2, rowNumber, 7].AutofitColumns();
+                sheet.Range[4, 2, rowNumber, 8].AutofitColumns();
             }
 
             sheet.PageSetup.PaperSize = ExcelPaperSize.PaperA4;
