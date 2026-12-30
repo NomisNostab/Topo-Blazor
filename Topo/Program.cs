@@ -52,7 +52,7 @@ builder.Services.AddSingleton<ILoggerProvider, TopoLoggerProvider>();
 builder.Services.AddBlazoredLocalStorage();
 builder.Services.AddSyncfusionBlazor();
 #if DEBUG
-Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("");
+Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense(Environment.GetEnvironmentVariable("SyncfusionLicense"));
 #else
 Syncfusion.Licensing.SyncfusionLicenseProvider.RegisterLicense("__SYNCFUSION-KEY__");
 #endif
