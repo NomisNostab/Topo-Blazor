@@ -81,6 +81,8 @@ namespace Topo.Controller
             ClearChoice();
             Notice = null;
             LoadError = null;
+            // a unit still being read no longer says when it has finished
+            IsLoading = false;
             if (!string.IsNullOrEmpty(UnitId))
             {
                 await StartClick();
@@ -111,8 +113,11 @@ namespace Topo.Controller
             }
             catch (Exception)
             {
-                Session = null;
-                LoadError = "Could not read the pending approvals from Terrain.";
+                if (unitId == UnitId)
+                {
+                    Session = null;
+                    LoadError = "Could not read the pending approvals from Terrain.";
+                }
             }
             finally
             {

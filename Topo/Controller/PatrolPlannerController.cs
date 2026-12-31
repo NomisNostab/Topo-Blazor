@@ -35,6 +35,8 @@ namespace Topo.Controller
 
         public PatrolPlannerPageViewModel model = new PatrolPlannerPageViewModel();
 
+        // Counts the units loaded, so one that has been overtaken by a later choice changes nothing on the board
+        private int _loadId;
         private string? _draggedMemberId;
         private List<string> _originalPatrolNames = new();
         private Dictionary<string, string> _patrolColorOverrides = new();
@@ -60,20 +62,31 @@ namespace Topo.Controller
 
         internal async Task UnitChange(string unitId)
         {
+            var loadId = ++_loadId;
+            var anotherUnit = unitId != model.UnitId;
             model.UnitId = unitId;
             _storageService.UnitId = unitId;
             model.UnitName = _storageService.UnitName;
-            if (string.IsNullOrEmpty(unitId))
+            if (anotherUnit || string.IsNullOrEmpty(unitId))
             {
+                // the board is cleared straight away, so the unit left is not shown under the new one while that is read
                 model.Members = new List<PatrolPlannerMember>();
                 model.PatrolNames = new List<string>();
                 _originalPatrolNames = new List<string>();
+            }
+            if (string.IsNullOrEmpty(unitId))
+            {
                 return;
             }
 
-            _patrolColorOverrides = await _localStorageService.GetItemAsync<Dictionary<string, string>>($"{unitId}_PatrolColors") ?? new Dictionary<string, string>();
+            var colours = await _localStorageService.GetItemAsync<Dictionary<string, string>>($"{unitId}_PatrolColors") ?? new Dictionary<string, string>();
 
             var allMembers = await _membersService.GetMembersAsync(unitId);
+            if (loadId != _loadId)
+            {
+                return;
+            }
+            _patrolColorOverrides = colours;
             model.Members = allMembers
                 .Where(m => m.isAdultLeader == 0)
                 .Select(m => new PatrolPlannerMember
