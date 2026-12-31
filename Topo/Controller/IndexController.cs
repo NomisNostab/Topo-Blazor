@@ -33,6 +33,11 @@ namespace Topo.Controller
         internal void GroupChange(ChangeEventArgs e)
         {
             var groupId = e.Value?.ToString() ?? "";
+            if (groupId != (_storageService.GroupId ?? ""))
+            {
+                // the unit belongs to the group being left; its members must not show under the new one
+                _storageService.UnitId = "";
+            }
             _storageService.GroupId = groupId;
             _storageService.GroupName = _storageService.Groups.Where(u => u.Key == groupId).FirstOrDefault().Value;
             indexPageViewModel.GroupId = groupId;
