@@ -255,9 +255,10 @@ namespace Topo.Services
             eventListModel.EventDisplay = $"{eventListModel.EventName} {eventListModel.EventDate}";
             eventListModel.attendees = eventAttendance;
 
-            if (getEventResultModel != null && getEventResultModel.attendance != null && (getEventResultModel.attendance.attendee_members != null || getEventResultModel.attendance.participant_members != null))
+            var attendance = UnitAttendance.Of(getEventResultModel, members);
+            if (attendance != null && (attendance.attendee_members != null || attendance.participant_members != null))
             {
-                foreach (var attended in getEventResultModel.attendance.attendee_members)
+                foreach (var attended in attendance.attendee_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == attended.member_number))
                     {
@@ -280,7 +281,7 @@ namespace Topo.Services
                         });
                     }
                 }
-                foreach (var attended in getEventResultModel.attendance.participant_members)
+                foreach (var attended in attendance.participant_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == attended.member_number))
                     {
@@ -303,14 +304,14 @@ namespace Topo.Services
                         });
                     }
                 }
-                foreach (var assisted in getEventResultModel.attendance.assistant_members)
+                foreach (var assisted in attendance.assistant_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == assisted.member_number))
                     {
                         eventAttendance.Where(a => a.member_number == assisted.member_number).Single().pal = "A";
                     }
                 }
-                foreach (var lead in getEventResultModel.attendance.leader_members)
+                foreach (var lead in attendance.leader_members)
                 {
                     if (eventAttendance.Any(a => a.member_number == lead.member_number))
                     {
