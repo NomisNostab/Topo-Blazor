@@ -48,10 +48,21 @@ namespace Topo.Services
             return userId ?? "";
         }
 
+        // What the user has switched on now, kept to put back. Gives false, and keeps what it had, when Terrain did not give them.
+        private async Task<bool> ReadCalendars()
+        {
+            var read = await _terrainAPIService.GetCalendarsAsync(GetUser());
+            if (read == null)
+            {
+                return false;
+            }
+            _getCalendarsResultModel = read;
+            return true;
+        }
+
         public async Task<Dictionary<string, string>> GetCalendars()
         {
-            _getCalendarsResultModel = await _terrainAPIService.GetCalendarsAsync(GetUser());
-            if (_getCalendarsResultModel != null && _getCalendarsResultModel.own_calendars != null)
+            if (await ReadCalendars() && _getCalendarsResultModel.own_calendars != null)
             {
                 var own_calendars = _getCalendarsResultModel.own_calendars.Where(c => c.selected)
                     .ToDictionary(x => x.id, x => x.title);
@@ -346,8 +357,11 @@ namespace Topo.Services
         // switched on while they are read, and the calendars are put back as they were
         private async Task<GetEventsResultModel?> GetUnitEventsAsync(string unitId, DateTime from, DateTime to)
         {
-            // what is on now is what gets put back, so it is read first
-            await GetCalendars();
+            // what is on now is what gets put back, so it is read first; without it there is nothing to put back, so the calendars are not switched
+            if (!await ReadCalendars())
+            {
+                return null;
+            }
             await SetCalendar(unitId);
             try
             {

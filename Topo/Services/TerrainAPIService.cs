@@ -215,7 +215,12 @@ namespace Topo.Services
             await RefreshTokenAsync();
 
             string requestUri = $"{eventsAddress}members/{userId}/calendars";
-            var result = await SendRequest(HttpMethod.Get, requestUri);
+            var (succeeded, result) = await SendRequestWithStatus(HttpMethod.Get, requestUri);
+            // null when Terrain did not give the calendars: an error read as an account with none would be sent back as the selection
+            if (!succeeded)
+            {
+                return null;
+            }
             var getCalendarsResultModel = DeserializeObject<GetCalendarsResultModel>(result);
 
             return getCalendarsResultModel;
@@ -696,7 +701,11 @@ namespace Topo.Services
             return getPeakAwardResultsModel ?? new GetPeakAwardsResultsModel();
         }
 
-        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "")
+        private async Task<string> SendRequest(HttpMethod httpMethod, string requestUri, string content = "", string xAmzTargetHeader = "") =>
+            (await SendRequestWithStatus(httpMethod, requestUri, content, xAmzTargetHeader)).Body;
+
+        private async Task<(bool Succeeded, string Body)> SendRequestWithStatus(HttpMethod httpMethod, string requestUri, string content = "",
+            string xAmzTargetHeader = "")
         {
             HttpRequestMessage httpRequest = new HttpRequestMessage(httpMethod, requestUri);
             if (!string.IsNullOrEmpty(content))
@@ -716,14 +725,14 @@ namespace Topo.Services
                 var result = responseContent.Result;
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Response: {result}");
-                return result;
+                return (response.IsSuccessStatusCode, result);
             }
             catch( Exception ex )
             {
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Request: {requestUri}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; StatusCode: {response.StatusCode}");
                 _logger.LogInformation($"Version: {_storageService.Version}; Date: {DateTime.Now.ToString("dd/MM/yyyy : HH:mm:ss")}; Exception: {ex}");
-                return "";
+                return (false, "");
             }
 
         }
