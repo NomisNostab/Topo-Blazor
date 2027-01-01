@@ -45,7 +45,10 @@ builder.Services.AddScoped(s =>
     };
 });
 
-builder.Logging.ClearProviders();
+// The browser's console only gets a crash (Critical), which is also what brings up the "An unhandled error has occurred" bar. Everything else is left
+// out of it, as it can hold what Terrain answered. Topo's own log (Enable Logging) has the usual levels.
+builder.Logging.AddFilter((provider, category, level) =>
+    level >= (provider == typeof(TopoLoggerProvider).FullName ? LogLevel.Information : LogLevel.Critical));
 builder.Services.AddSingleton<LogQueueService>();
 builder.Services.AddSingleton<ILoggerProvider, TopoLoggerProvider>();
 

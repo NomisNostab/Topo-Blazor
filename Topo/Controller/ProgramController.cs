@@ -51,7 +51,10 @@ namespace Topo.Controller
         protected override async Task OnInitializedAsync()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             model.GroupName = _storageService.GroupNameDisplay;
             model.Units = _storageService.Units;
