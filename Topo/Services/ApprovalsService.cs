@@ -172,12 +172,9 @@ namespace Topo.Services
             List<ApprovalsListModel> approvalList = new List<ApprovalsListModel>();
             foreach (var result in achievementApprovals)
             {
-                string approvalDate = "";
-                string awardedDate = "";
                 ApprovalsListModel approvalItem = new ApprovalsListModel();
                 foreach (var item in result)
                 {
-                    Console.Write($"Type:{item.achievement.type} ");
                     approvalItem.achievement_type = item.achievement.type;
                     approvalItem.achievement_id = item.achievement.id;
                     approvalItem.achievement_name = ApprovalNames.AchievementName(item.achievement.type, item.achievement.achievement_meta);
@@ -186,7 +183,6 @@ namespace Topo.Services
                     approvalItem.member_id = item.member.id;
                     approvalItem.member_first_name = item.member.first_name;
                     approvalItem.member_last_name = item.member.last_name;
-                    Console.Write($"Name:{item.member.first_name} {item.member.last_name} ");
 
                     approvalItem.submission_type = myTI.ToTitleCase(item.submission.type);
                     if (item.submission.type == "review")
@@ -196,7 +192,6 @@ namespace Topo.Services
                     approvalItem.submission_status = myTI.ToTitleCase(item.submission.status);
                     approvalItem.submission_outcome = myTI.ToTitleCase(item.submission.outcome);
 
-                    Console.Write($"Submission Type:{item.submission.type} Status:{item.submission.status} Outcome:{item.submission.outcome} ");
                     int actionCount = 0;
                     foreach (var action in item.submission.actioned_by)
                     {
@@ -204,13 +199,11 @@ namespace Topo.Services
                         {
                             actionCount++;
                         }
-                        Console.Write($"Action outcome:{action.outcome} Action time:{action.time} Action date:{action.date_awarded} ");
                         switch (item.submission.type)
                         {
                             case "review":
                                 if (actionCount == 2)
                                 {
-                                    approvalDate = action.time.ToShortDateString();
                                     approvalItem.awarded_date = action.time;
                                 }
                                 break;
@@ -220,7 +213,6 @@ namespace Topo.Services
                                 bool isLeader = actionMember != null && actionMember.isAdultLeader == 1;
                                 if (isLeader)
                                 {
-                                    awardedDate = string.IsNullOrEmpty(action.date_awarded) ? action.time.ToShortDateString() : action.date_awarded;
                                     approvalItem.presented_date = action.time;
                                     if (!string.IsNullOrEmpty(action.date_awarded))
                                     {
@@ -230,9 +222,7 @@ namespace Topo.Services
                                 break;
                         }
                     }
-                    Console.WriteLine();
                 }
-                Console.WriteLine($"Approved: {approvalDate} Awarded:{awardedDate}");
                 approvalList.Add(approvalItem);
             }
             return approvalList;
