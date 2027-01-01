@@ -33,7 +33,10 @@ namespace Topo.Controller
         protected override void OnInitialized()
         {
             if (!_storageService.IsAuthenticated)
+            {
                 NavigationManager.NavigateTo("index");
+                return;
+            }
 
             model.Units = _storageService.Units;
             if (!string.IsNullOrEmpty(_storageService.UnitId))

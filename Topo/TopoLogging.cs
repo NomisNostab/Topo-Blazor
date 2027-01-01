@@ -39,6 +39,10 @@ public class TopoLogger : ILogger
         {
             // Formats the message and adds it to the queue. A fast and synchronous operation.
             message = $"[{logLevel}] {_categoryName}: {formatter(state, exception)}";
+            if (exception != null)
+            {
+                message += $"{Environment.NewLine}{exception}";
+            }
             _logQueue.Queue.Enqueue(message);
         }
     }
