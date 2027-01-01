@@ -48,6 +48,21 @@
         public DateTime time{ get; set; }
         public string date_awarded { get; set; }
         public string? comment { get; set; }
+
+        // Whoever gave the award: a leader, a Unit Council youth, or a group leader who is not in the unit
+        public bool IsAwarded() => string.Equals(outcome, "awarded", StringComparison.OrdinalIgnoreCase);
+
+        // The date the award was handed over, or when it was recorded if Terrain has no date for it. Null when this is not an award being given.
+        public DateTime? PresentedDate()
+        {
+            if (!IsAwarded())
+            {
+                return null;
+            }
+            return string.IsNullOrEmpty(date_awarded)
+                ? time
+                : DateTime.ParseExact(date_awarded, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        }
     }
 
     public class Unit_Permissions
