@@ -72,14 +72,14 @@ namespace Topo.Services
                 {
                     var usernameSplit = _storageService.GetProfilesResult.username.Split("-");
                     var profile = _storageService.GetProfilesResult.profiles[0];
-                    var nameSplit = profile.member.name.Split(" ");
+                    var (firstName, lastName) = ProfileName.Split(profile.member.name);
                     memberList.Add(
                             new MemberListModel
                             {
                                 id = profile.member.id,
                                 member_number = usernameSplit.Length > 1 ? usernameSplit[1] : "",
-                                first_name = nameSplit.Length > 0 ? nameSplit[0] : "",
-                                last_name = nameSplit.Length > 1 ? nameSplit[1] + (nameSplit.Length > 2 ? $"{nameSplit[2]} " : "") : "",
+                                first_name = firstName,
+                                last_name = lastName,
                                 isAdultLeader = 0
                             });
 
